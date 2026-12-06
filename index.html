@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CampusClique — Find your people on campus</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-size='30' font-weight='800'%3ECC%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Top Navigation Bar -->
+  <header class="navbar">
+    <div class="logo" id="logo-btn">Campus<span>Clique</span></div>
+
+    <!-- Shown only when signed in -->
+    <div id="nav-user" class="nav-user hidden">
+      <nav id="nav-links" class="nav-links hidden" aria-label="Main navigation">
+        <button id="nav-dashboard-btn" type="button" class="nav-link active">Dashboard</button>
+        <button id="nav-mylobbies-btn" type="button" class="nav-link">My Lobbies</button>
+        <button id="nav-profile-btn" type="button" class="nav-link">Profile</button>
+      </nav>
+      <div class="nav-account">
+        <span id="nav-user-name"></span>
+        <span id="admin-badge" class="pill pill-admin hidden">Admin</span>
+        <button id="logout-btn" type="button" class="btn-outline">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Loading View -->
+  <main id="loading-view" class="center-screen">
+    <p class="muted">Loading CampusClique...</p>
+  </main>
+
+  <!-- VIEW 1: LANDING PAGE (shown when logged out) -->
+  <main id="landing-view" class="hidden">
+    <section class="hero">
+      <div class="badge">Made for college students</div>
+      <h1>Find your people on campus.</h1>
+      <p class="tagline">
+        Pick your interests and get grouped with 3–4 classmates for low-pressure
+        meetups — a quick canteen hangout, a weekend match, or a chill study session.
+      </p>
+
+      <button id="google-signin-btn" type="button" class="btn-google">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span>Sign in with Google</span>
+      </button>
+
+      <p id="auth-error" class="error-text hidden" role="alert"></p>
+    </section>
+
+    <section class="how-it-works">
+      <h2>How it works</h2>
+      <div class="steps-grid">
+        <div class="step-card">
+          <div class="step-number">1</div>
+          <h3>Pick your interests</h3>
+          <p>Cricket, coding, anime, music, chess — choose what you actually enjoy.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-number">2</div>
+          <h3>Join a small lobby</h3>
+          <p>Match with 3–4 classmates who share your vibe. No big awkward crowds.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-number">3</div>
+          <h3>Meet on campus</h3>
+          <p>Break the ice in group chat and meet at the canteen, ground, or library.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- VIEW 2: PROFILE SETUP & EDIT PROFILE -->
+  <main id="profile-view" class="page-container hidden">
+    <div class="card form-card">
+      <div class="card-header-row">
+        <div>
+          <h2 id="profile-heading">Set up your student profile</h2>
+          <p id="profile-subheading" class="muted">
+            Tell classmates a bit about yourself so we can match you with the right lobbies.
+          </p>
+        </div>
+        <button id="profile-cancel-btn" type="button" class="btn-outline hidden">Back</button>
+      </div>
+
+      <form id="profile-form" novalidate>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="profile-name">Full name <span class="req">*</span></label>
+            <input id="profile-name" type="text" maxlength="80" placeholder="e.g. Aarav Kulkarni" required />
+          </div>
+
+          <div class="form-group">
+            <label for="profile-rollno">Roll number <span class="req">*</span></label>
+            <input id="profile-rollno" type="text" maxlength="30" placeholder="e.g. 21104" required />
+          </div>
+
+          <div class="form-group">
+            <label for="profile-year">Year <span class="req">*</span></label>
+            <select id="profile-year" required>
+              <option value="">Select year</option>
+              <option value="FE">FE</option>
+              <option value="SE">SE</option>
+              <option value="TE">TE</option>
+              <option value="BE">BE</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="profile-division">Division <span class="req">*</span></label>
+            <input
+              id="profile-division"
+              type="text"
+              maxlength="10"
+              list="division-suggestions"
+              placeholder="e.g. 5 or A"
+              required
+            />
+            <datalist id="division-suggestions">
+              <option value="1"></option>
+              <option value="2"></option>
+              <option value="3"></option>
+              <option value="4"></option>
+              <option value="5"></option>
+              <option value="6"></option>
+              <option value="7"></option>
+              <option value="8"></option>
+              <option value="9"></option>
+              <option value="10"></option>
+              <option value="11"></option>
+              <option value="12"></option>
+              <option value="A"></option>
+              <option value="B"></option>
+              <option value="C"></option>
+            </datalist>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Hobbies / Interests <span class="req">*</span> <span class="muted small">(pick at least 1)</span></label>
+          <div id="interest-chips" class="chips-wrap"></div>
+
+          <div class="custom-interest-row">
+            <input
+              id="custom-interest-input"
+              type="text"
+              maxlength="40"
+              placeholder="Add your own (e.g. table tennis, guitar)"
+            />
+            <button id="add-interest-btn" type="button" class="btn-outline">Add</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label for="profile-bio">Short bio (optional)</label>
+            <span id="bio-counter" class="muted small">0 / 100</span>
+          </div>
+          <textarea
+            id="profile-bio"
+            rows="2"
+            maxlength="100"
+            placeholder="e.g. Always down for chai after lectures or evening badminton."
+          ></textarea>
+        </div>
+
+        <p id="profile-error" class="error-text hidden" role="alert"></p>
+        <p id="profile-success" class="success-text hidden" role="status"></p>
+
+        <div class="form-actions">
+          <button id="save-profile-btn" type="submit" class="btn-primary">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- VIEW 3: DASHBOARD (AUTO-MATCH + CREATE LOBBY + JOIN LOBBY) -->
+  <main id="dashboard-view" class="page-container hidden">
+    <!-- Auto-Match Banner -->
+    <section class="card automatch-card">
+      <div>
+        <h2>Ready to hang out?</h2>
+        <p class="muted">
+          Let CampusClique match you with an open group based on your interests — or start one automatically if none exist yet.
+        </p>
+      </div>
+      <div class="automatch-actions">
+        <button id="auto-match-btn" type="button" class="btn-primary">Find my group</button>
+      </div>
+    </section>
+
+    <p id="dashboard-status" class="status-banner hidden" role="status"></p>
+
+    <div class="dashboard-grid">
+      <!-- Left: Create a Lobby -->
+      <section class="card">
+        <h3>Create a Lobby</h3>
+        <p class="muted small mb-16">Start a small 3–4 person campus meetup.</p>
+
+        <form id="create-lobby-form" novalidate>
+          <div class="form-group">
+            <label for="lobby-title">Title <span class="req">*</span></label>
+            <input id="lobby-title" type="text" maxlength="80" placeholder="e.g. Sunday cricket" required />
+          </div>
+
+          <div class="form-group">
+            <label for="lobby-interest">Interest / Category <span class="req">*</span></label>
+            <select id="lobby-interest" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="lobby-activity">Activity type <span class="req">*</span></label>
+            <select id="lobby-activity" required>
+              <option value="canteen hangout">Canteen hangout</option>
+              <option value="weekend game">Weekend game</option>
+              <option value="study session">Study session</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="lobby-datetime">Date &amp; Time <span class="req">*</span></label>
+            <input id="lobby-datetime" type="datetime-local" required />
+          </div>
+
+          <div class="form-group">
+            <label for="lobby-location">Location <span class="req">*</span></label>
+            <select id="lobby-location" required>
+              <option value="Canteen">Canteen</option>
+              <option value="Ground">Ground</option>
+              <option value="Library">Library</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div id="lobby-location-other-wrap" class="form-group hidden">
+            <label for="lobby-location-other">Custom location <span class="req">*</span></label>
+            <input id="lobby-location-other" type="text" maxlength="80" placeholder="e.g. Amphitheatre or Main Gate" />
+          </div>
+
+          <div class="form-group">
+            <label for="lobby-max-members">Max members (optional)</label>
+            <input
+              id="lobby-max-members"
+              type="number"
+              min="2"
+              max="50"
+              placeholder="e.g. 4 (leave blank for no limit)"
+            />
+          </div>
+
+          <p id="create-lobby-error" class="error-text hidden" role="alert"></p>
+
+          <button id="create-lobby-btn" type="submit" class="btn-primary full-width">Create Lobby</button>
+        </form>
+      </section>
+
+      <!-- Right: Join a Lobby -->
+      <section class="card">
+        <div class="section-header">
+          <div>
+            <h3>Join a Lobby</h3>
+            <p class="muted small">Lobbies matching your interests appear first.</p>
+          </div>
+          <div class="filter-wrap">
+            <label for="filter-interest" class="sr-only">Filter by interest</label>
+            <select id="filter-interest"></select>
+          </div>
+        </div>
+
+        <p id="join-lobby-error" class="error-text hidden" role="alert"></p>
+        <div id="open-lobbies-list" class="lobbies-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- VIEW 4: LOBBY PAGE & REAL-TIME GROUP CHAT -->
+  <main id="lobby-view" class="page-container hidden">
+    <div class="lobby-top-bar">
+      <button id="lobby-back-btn" type="button" class="btn-outline">&larr; Back</button>
+      <div class="lobby-top-actions">
+        <button id="admin-lobby-edit-btn" type="button" class="btn-outline hidden">Edit</button>
+        <button id="admin-lobby-delete-btn" type="button" class="btn-outline btn-danger-outline hidden">Delete</button>
+        <button id="leave-lobby-btn" type="button" class="btn-outline btn-danger-outline hidden">Leave Lobby</button>
+        <button id="report-lobby-btn" type="button" class="btn-outline">Report Lobby</button>
+      </div>
+    </div>
+
+    <p id="lobby-page-error" class="error-text hidden" role="alert"></p>
+    <p id="lobby-page-status" class="status-banner hidden" role="status"></p>
+
+    <!-- Lobby Header Card -->
+    <section class="card mb-16">
+      <div class="lobby-detail-header">
+        <div>
+          <div class="badge-row">
+            <span id="detail-interest" class="pill pill-accent"></span>
+            <span id="detail-activity" class="pill"></span>
+            <span id="detail-status" class="pill"></span>
+          </div>
+          <h2 id="detail-title"></h2>
+        </div>
+        <div class="member-count-box">
+          <span id="detail-member-count"></span>
+          <span class="muted small">members</span>
+        </div>
+      </div>
+
+      <div class="detail-meta">
+        <span><strong>When:</strong> <span id="detail-datetime"></span></span>
+        <span><strong>Where:</strong> <span id="detail-location"></span></span>
+      </div>
+    </section>
+
+    <div class="lobby-grid">
+      <!-- Left Column: Members + Icebreaker -->
+      <div class="lobby-side">
+        <section class="card mb-16">
+          <div class="icebreaker-header">
+            <h3>Icebreaker</h3>
+            <button id="shuffle-icebreaker-btn" type="button" class="btn-outline btn-sm">Shuffle</button>
+          </div>
+          <p id="icebreaker-question" class="icebreaker-text"></p>
+        </section>
+
+        <section class="card">
+          <h3>Members</h3>
+          <div id="lobby-members-list" class="members-list"></div>
+        </section>
+      </div>
+
+      <!-- Right Column: Real-Time Group Chat -->
+      <section class="card chat-card">
+        <h3>Group Chat</h3>
+        <p class="muted small mb-12">Visible only to members of this lobby.</p>
+
+        <div id="chat-messages" class="chat-messages">
+          <p class="muted small">Loading messages...</p>
+        </div>
+
+        <form id="chat-form" class="chat-form" novalidate>
+          <input
+            id="chat-input"
+            type="text"
+            maxlength="500"
+            placeholder="Say hi and coordinate where to meet..."
+            autocomplete="off"
+            required
+          />
+          <button id="chat-send-btn" type="submit" class="btn-primary">Send</button>
+        </form>
+        <p id="chat-error" class="error-text hidden" role="alert"></p>
+      </section>
+    </div>
+  </main>
+
+  <!-- VIEW 5: MY LOBBIES (UPCOMING & PAST) -->
+  <main id="my-lobbies-view" class="page-container hidden">
+    <div class="card mb-16">
+      <h2>My Lobbies</h2>
+      <p class="muted">View your upcoming meetups or revisit past groups.</p>
+    </div>
+
+    <p id="my-lobbies-error" class="error-text hidden" role="alert"></p>
+
+    <section class="mb-24">
+      <h3 class="section-title">Upcoming Lobbies</h3>
+      <div id="upcoming-lobbies-list" class="lobbies-grid"></div>
+    </section>
+
+    <section>
+      <h3 class="section-title">Past Lobbies</h3>
+      <div id="past-lobbies-list" class="lobbies-grid"></div>
+    </section>
+  </main>
+
+  <!-- REPORT LOBBY MODAL -->
+  <div id="report-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+    <div class="card modal-card">
+      <div class="card-header-row">
+        <h3 id="report-modal-title">Report Lobby</h3>
+        <button id="report-close-btn" type="button" class="btn-outline btn-sm">Close</button>
+      </div>
+      <p class="muted small mb-12">
+        Help keep CampusClique safe. Tell us what seems wrong with this lobby.
+      </p>
+
+      <form id="report-form" novalidate>
+        <div class="form-group">
+          <label for="report-reason">Reason <span class="req">*</span></label>
+          <textarea
+            id="report-reason"
+            rows="3"
+            maxlength="500"
+            placeholder="e.g. Spam, inappropriate title/messages, or fake meetup"
+            required
+          ></textarea>
+        </div>
+
+        <p id="report-error" class="error-text hidden" role="alert"></p>
+
+        <div class="form-actions">
+          <button id="report-cancel-btn" type="button" class="btn-outline">Cancel</button>
+          <button id="report-submit-btn" type="submit" class="btn-primary">Submit Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ADMIN EDIT LOBBY MODAL -->
+  <div id="edit-lobby-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-lobby-modal-title">
+    <div class="card modal-card">
+      <div class="card-header-row">
+        <h3 id="edit-lobby-modal-title">Edit Lobby</h3>
+        <button id="edit-lobby-close-btn" type="button" class="btn-outline btn-sm">Close</button>
+      </div>
+
+      <form id="edit-lobby-form" novalidate>
+        <div class="form-group">
+          <label for="edit-lobby-title">Title <span class="req">*</span></label>
+          <input id="edit-lobby-title" type="text" maxlength="80" required />
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="edit-lobby-interest">Interest <span class="req">*</span></label>
+            <select id="edit-lobby-interest" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="edit-lobby-activity">Activity type <span class="req">*</span></label>
+            <select id="edit-lobby-activity" required>
+              <option value="canteen hangout">Canteen hangout</option>
+              <option value="weekend game">Weekend game</option>
+              <option value="study session">Study session</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-lobby-datetime">Date &amp; Time <span class="req">*</span></label>
+          <input id="edit-lobby-datetime" type="datetime-local" required />
+        </div>
+
+        <div class="form-group">
+          <label for="edit-lobby-location">Location <span class="req">*</span></label>
+          <select id="edit-lobby-location" required>
+            <option value="Canteen">Canteen</option>
+            <option value="Ground">Ground</option>
+            <option value="Library">Library</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+
+        <div id="edit-lobby-location-other-wrap" class="form-group hidden">
+          <label for="edit-lobby-location-other">Custom location <span class="req">*</span></label>
+          <input id="edit-lobby-location-other" type="text" maxlength="80" placeholder="Enter location" />
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="edit-lobby-max-members">Max members (optional)</label>
+            <input
+              id="edit-lobby-max-members"
+              type="number"
+              min="2"
+              max="50"
+              placeholder="No limit if blank"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="edit-lobby-status">Status <span class="req">*</span></label>
+            <select id="edit-lobby-status" required>
+              <option value="open">Open</option>
+              <option value="full">Full</option>
+            </select>
+          </div>
+        </div>
+
+        <p id="edit-lobby-error" class="error-text hidden" role="alert"></p>
+
+        <div class="form-actions">
+          <button id="edit-lobby-cancel-btn" type="button" class="btn-outline">Cancel</button>
+          <button id="edit-lobby-save-btn" type="submit" class="btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Load JavaScript as an ES Module -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>

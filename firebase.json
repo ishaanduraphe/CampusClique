@@ -1,0 +1,29 @@
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "CampusClique",
+        "supportEmail": "ishaan.duraphe@gmail.com",
+        "authorizedRedirectUris": [
+          "https://campusclique-e19ae.firebaseapp.com/__/auth/handler",
+          "http://localhost:5000"
+        ]
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "**/.*",
+      "**/node_modules/**"
+    ]
+  }
+}

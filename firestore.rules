@@ -1,0 +1,458 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model & Access Patterns
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Admin Authority:
+    //   - Derived exclusively from Firebase Auth token claims:
+    //     request.auth.token.email_verified == true &&
+    //     request.auth.token.email == "ishaan.duraphe@gmail.com"
+    //
+    // Collection: users
+    // Document ID: {uid} (must match authenticated request.auth.uid for owner writes)
+    // Fields:
+    //   - name: string (required, 1..80 chars) - student's display name
+    //   - rollNo: string (required, 1..30 chars) - student's roll number
+    //   - year: string (required, one of: "FE", "SE", "TE", "BE") - academic year
+    //   - division: string (required, 1..10 chars) - class division
+    //   - interests: list<string> (required, 1..20 items, each 1..40 chars) - meetup interests
+    //   - bio: string (optional, 0..100 chars) - short bio
+    //   - email: string (optional, valid email <= 254 chars; matches request.auth.token.email for owner)
+    //   - createdAt: timestamp (optional, immutable for owner, recent on owner create)
+    //   - updatedAt: timestamp (optional, recent when set/modified by owner)
+    // Access:
+    //   - get: any authenticated user (needed for lobby member cards; email is optional)
+    //   - list: admin only (prevents bulk user scraping)
+    //   - create/update: owner (strictly validated) or admin
+    //   - delete: admin only
+    //
+    // Collection: lobbies
+    // Document ID: {lobbyId}
+    // Fields:
+    //   - title: string (required, 1..80 chars; immutable to non-admin, editable by admin)
+    //   - interest: string (required, 1..40 chars; immutable to non-admin, editable by admin)
+    //   - activityType: string (required, in ["canteen hangout", "weekend game", "study session", "other"]; editable by admin)
+    //   - dateTime: string (required, 10..40 chars ISO/datetime string; editable by admin)
+    //   - location: string (required, 1..80 chars; editable by admin)
+    //   - maxMembers: int or null (optional, 2..50 or null/omitted for unlimited; editable by admin)
+    //   - memberIds: list<string> (required, 0..50 UIDs, <= maxMembers when maxMembers is int; [creatorUid] on create)
+    //   - createdBy: string (required, immutable, equals request.auth.uid on create)
+    //   - status: string (required, "open" or "full"; regular users must have "full" iff maxMembers is int and memberIds.size() == maxMembers, else "open"; admin can lock/unlock freely)
+    //   - createdAt: timestamp (optional, immutable, recent on create)
+    // Access:
+    //   - read: any authenticated user
+    //   - create: authenticated creator only (strictly validated)
+    //   - update: regular users join/leave only (strictly validated), or admin edit of lobby metadata/status (createdBy/createdAt/memberIds unchanged)
+    //   - delete: lobby creator or admin
+    //
+    // Subcollection: lobbies/{lobbyId}/messages
+    // Document ID: {msgId}
+    // Fields:
+    //   - text: string (required, 1..500 chars)
+    //   - senderId: string (required, equals request.auth.uid)
+    //   - senderName: string (required, 1..80 chars)
+    //   - createdAt: timestamp (required, must equal request.time for serverTimestamp())
+    // Access:
+    //   - read: lobby members or admin
+    //   - create: lobby members or admin (strictly validated)
+    //   - update: denied
+    //   - delete: admin only
+    //
+    // Collection: reports
+    // Document ID: {reportId}
+    // Fields:
+    //   - lobbyId: string (required, 1..128 chars)
+    //   - reportedBy: string (required, equals request.auth.uid)
+    //   - reason: string (required, 1..500 chars)
+    //   - createdAt: timestamp (required, must equal request.time for serverTimestamp())
+    // Access:
+    //   - read/delete: admin only
+    //   - create: any authenticated user (strictly validated)
+    //   - update: denied
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the user is the verified admin
+    function isAdmin() {
+      return isAuthenticated() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email == "ishaan.duraphe@gmail.com";
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that the document hasn't changed in immutable fields
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate optional string (if present, must be string and within length)
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        validStringLength(field, minLen, maxLen);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate that a timestamp is recent (within the last 5 minutes, covers serverTimestamp())
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators (Users)
+    // ===============================================================
+
+    function isValidInterestItem(item) {
+      return item is string && item.size() >= 1 && item.size() <= 40;
+    }
+
+    function isValidInterestsList(interests) {
+      return interests is list &&
+        interests.size() >= 1 &&
+        interests.size() <= 20 &&
+        (interests.size() < 1 || isValidInterestItem(interests[0])) &&
+        (interests.size() < 2 || isValidInterestItem(interests[1])) &&
+        (interests.size() < 3 || isValidInterestItem(interests[2])) &&
+        (interests.size() < 4 || isValidInterestItem(interests[3])) &&
+        (interests.size() < 5 || isValidInterestItem(interests[4])) &&
+        (interests.size() < 6 || isValidInterestItem(interests[5])) &&
+        (interests.size() < 7 || isValidInterestItem(interests[6])) &&
+        (interests.size() < 8 || isValidInterestItem(interests[7])) &&
+        (interests.size() < 9 || isValidInterestItem(interests[8])) &&
+        (interests.size() < 10 || isValidInterestItem(interests[9])) &&
+        (interests.size() < 11 || isValidInterestItem(interests[10])) &&
+        (interests.size() < 12 || isValidInterestItem(interests[11])) &&
+        (interests.size() < 13 || isValidInterestItem(interests[12])) &&
+        (interests.size() < 14 || isValidInterestItem(interests[13])) &&
+        (interests.size() < 15 || isValidInterestItem(interests[14])) &&
+        (interests.size() < 16 || isValidInterestItem(interests[15])) &&
+        (interests.size() < 17 || isValidInterestItem(interests[16])) &&
+        (interests.size() < 18 || isValidInterestItem(interests[17])) &&
+        (interests.size() < 19 || isValidInterestItem(interests[18])) &&
+        (interests.size() < 20 || isValidInterestItem(interests[19]));
+    }
+
+    function isValidUserEmail(data) {
+      return !('email' in data) || (
+        isValidEmail(data.email) &&
+        (!('email' in request.auth.token) ||
+          !(request.auth.token.email is string) ||
+          data.email == request.auth.token.email)
+      );
+    }
+
+    function isValidUserCreatedTimestamps() {
+      return (!('createdAt' in request.resource.data) || isRecent(request.resource.data.createdAt)) &&
+        (!('updatedAt' in request.resource.data) || isRecent(request.resource.data.updatedAt));
+    }
+
+    function isValidUserUpdatedTimestamps() {
+      return !('updatedAt' in request.resource.data) ||
+        isRecent(request.resource.data.updatedAt) ||
+        ('updatedAt' in resource.data && request.resource.data.updatedAt == resource.data.updatedAt);
+    }
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'name',
+          'rollNo',
+          'year',
+          'division',
+          'interests',
+          'bio',
+          'email',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'name',
+          'rollNo',
+          'year',
+          'division',
+          'interests'
+        ]) &&
+        validStringLength('name', 1, 80) &&
+        validStringLength('rollNo', 1, 30) &&
+        data.year is string &&
+        data.year in ['FE', 'SE', 'TE', 'BE'] &&
+        validStringLength('division', 1, 10) &&
+        isValidInterestsList(data.interests) &&
+        isValidOptionalString('bio', 0, 100) &&
+        isValidUserEmail(data) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // ===============================================================
+    // Domain Validators (Lobbies & Messages)
+    // ===============================================================
+
+    function isValidUidItem(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128;
+    }
+
+    function hasMaxMembersLimit(data) {
+      return 'maxMembers' in data && data.maxMembers is int;
+    }
+
+    function isValidMaxMembers(data) {
+      return !('maxMembers' in data) ||
+        data.maxMembers == null ||
+        (data.maxMembers is int && data.maxMembers >= 2 && data.maxMembers <= 50);
+    }
+
+    function isValidMemberIds(data) {
+      return data.memberIds is list &&
+        data.memberIds.size() >= 0 &&
+        data.memberIds.size() <= 50 &&
+        (!hasMaxMembersLimit(data) || data.memberIds.size() <= data.maxMembers);
+    }
+
+    function isValidLobbyBase(data) {
+      return hasOnlyAllowedFields([
+          'title',
+          'interest',
+          'activityType',
+          'dateTime',
+          'location',
+          'maxMembers',
+          'memberIds',
+          'createdBy',
+          'status',
+          'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'title',
+          'interest',
+          'activityType',
+          'dateTime',
+          'location',
+          'memberIds',
+          'createdBy',
+          'status'
+        ]) &&
+        validStringLength('title', 1, 80) &&
+        validStringLength('interest', 1, 40) &&
+        data.activityType is string &&
+        data.activityType in ['canteen hangout', 'weekend game', 'study session', 'other'] &&
+        validStringLength('dateTime', 10, 40) &&
+        validStringLength('location', 1, 80) &&
+        isValidMaxMembers(data) &&
+        isValidUidItem(data.createdBy) &&
+        data.status is string &&
+        data.status in ['open', 'full'] &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidLobby(data) {
+      return isValidLobbyBase(data) &&
+        isValidMemberIds(data) &&
+        (
+          (hasMaxMembersLimit(data) && (
+            (data.memberIds.size() == data.maxMembers && data.status == 'full') ||
+            (data.memberIds.size() < data.maxMembers && data.status == 'open')
+          )) ||
+          (!hasMaxMembersLimit(data) && data.status == 'open')
+        );
+    }
+
+    function isValidAdminLobbyUpdate(data) {
+      return areImmutableFieldsUnchanged(['createdBy', 'createdAt', 'memberIds']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'interest',
+          'activityType',
+          'dateTime',
+          'location',
+          'maxMembers',
+          'status'
+        ]) &&
+        isValidLobbyBase(data) &&
+        isValidMemberIds(data);
+    }
+
+    function isLobbyJoin() {
+      return !(request.auth.uid in resource.data.memberIds) &&
+        resource.data.status == 'open' &&
+        request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1 &&
+        request.auth.uid in request.resource.data.memberIds &&
+        request.resource.data.memberIds.hasAll(resource.data.memberIds);
+    }
+
+    function isLobbyLeave() {
+      return request.auth.uid in resource.data.memberIds &&
+        request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1 &&
+        !(request.auth.uid in request.resource.data.memberIds) &&
+        resource.data.memberIds.hasAll(request.resource.data.memberIds) &&
+        request.resource.data.memberIds.hasAll(resource.data.memberIds.removeAll([request.auth.uid]));
+    }
+
+    function isLobbyMember(lobbyId) {
+      return exists(/databases/$(database)/documents/lobbies/$(lobbyId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/lobbies/$(lobbyId)).data.memberIds;
+    }
+
+    function isValidMessage(data) {
+      return hasOnlyAllowedFields([
+          'text',
+          'senderId',
+          'senderName',
+          'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'text',
+          'senderId',
+          'senderName',
+          'createdAt'
+        ]) &&
+        validStringLength('text', 1, 500) &&
+        data.senderId is string &&
+        data.senderId == request.auth.uid &&
+        validStringLength('senderName', 1, 80) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators (Reports)
+    // ===============================================================
+
+    function isValidReport(data) {
+      return hasOnlyAllowedFields([
+          'lobbyId',
+          'reportedBy',
+          'reason',
+          'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'lobbyId',
+          'reportedBy',
+          'reason',
+          'createdAt'
+        ]) &&
+        validStringLength('lobbyId', 1, 128) &&
+        data.reportedBy is string &&
+        data.reportedBy == request.auth.uid &&
+        validStringLength('reason', 1, 500) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profiles: any signed-in user can get by UID (for lobby member cards);
+    // listing and deletion are restricted to admin; owners can create/update with strict validation.
+    match /users/{uid} {
+      allow get: if isAuthenticated();
+      allow list: if isAdmin();
+      allow create: if (isOwner(uid) &&
+        isValidUserCreatedTimestamps() &&
+        isValidUser(request.resource.data)) || isAdmin();
+      allow update: if (isOwner(uid) &&
+        areImmutableFieldsUnchanged(['createdAt']) &&
+        isValidUserUpdatedTimestamps() &&
+        isValidUser(request.resource.data)) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Lobbies: signed-in users can read/create lobbies and join or leave via strict updates;
+    // admin can edit lobby metadata and lock/unlock status; creator or admin can delete.
+    match /lobbies/{lobbyId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.memberIds == [request.auth.uid] &&
+        request.resource.data.status == 'open' &&
+        (!('createdAt' in request.resource.data) || isRecent(request.resource.data.createdAt)) &&
+        isValidLobby(request.resource.data);
+      allow update: if (isAuthenticated() &&
+        areImmutableFieldsUnchanged([
+          'createdBy',
+          'title',
+          'interest',
+          'activityType',
+          'dateTime',
+          'location',
+          'maxMembers',
+          'createdAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'status']) &&
+        isValidLobby(request.resource.data) &&
+        (isLobbyJoin() || isLobbyLeave())) ||
+        (isAdmin() && isValidAdminLobbyUpdate(request.resource.data));
+      allow delete: if isAuthenticated() &&
+        (isAdmin() || (resource != null && 'createdBy' in resource.data && resource.data.createdBy == request.auth.uid));
+
+      // Lobby chat messages: accessible to current lobby members or admin; only admin can delete.
+      match /messages/{msgId} {
+        allow read: if isAuthenticated() && (isLobbyMember(lobbyId) || isAdmin());
+        allow create: if isAuthenticated() &&
+          (isLobbyMember(lobbyId) || isAdmin()) &&
+          isValidMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Abuse/safety reports: signed-in users can submit reports; only admin can read or delete.
+    match /reports/{reportId} {
+      allow read: if isAdmin();
+      allow create: if isAuthenticated() &&
+        isValidReport(request.resource.data);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all unmatched paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
