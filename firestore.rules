@@ -302,7 +302,11 @@ service cloud.firestore {
     }
 
     function isValidAdminLobbyUpdate(data) {
-      return areImmutableFieldsUnchanged(['createdBy', 'createdAt', 'memberIds']) &&
+      return areImmutableFieldsUnchanged([
+          'createdBy',
+          'createdAt',
+          'memberIds'
+        ]) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title',
           'interest',
@@ -402,7 +406,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Lobbies: signed-in users can read/create lobbies and join or leave via strict updates;
+    // Lobbies: signed-in users can read/create lobbies or join/leave;
     // admin can edit lobby metadata and lock/unlock status; creator or admin can delete.
     match /lobbies/{lobbyId} {
       allow read: if isAuthenticated();

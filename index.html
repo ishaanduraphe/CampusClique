@@ -98,6 +98,9 @@
           <p>Break the ice in group chat and meet at the canteen, ground, or library.</p>
         </div>
       </div>
+      <p class="zero-clutter-note">
+        No awkward dead WhatsApp groups. Meet, vibe, hang out on campus, swap socials if you want to stay in touch, and let the lobby auto-archive 24 hours later.
+      </p>
     </section>
   </main>
 
@@ -328,6 +331,7 @@
             <span id="detail-interest" class="pill pill-accent"></span>
             <span id="detail-activity" class="pill"></span>
             <span id="detail-status" class="pill"></span>
+            <span id="detail-ended-badge" class="pill pill-ended hidden">Ended</span>
           </div>
           <h2 id="detail-title"></h2>
         </div>
@@ -365,6 +369,10 @@
         <h3>Group Chat</h3>
         <p class="muted small mb-12">Visible only to members of this lobby.</p>
 
+        <div id="chat-locked-banner" class="chat-locked-banner hidden" role="status">
+          This meetup has ended — chat is now locked.
+        </div>
+
         <div id="chat-messages" class="chat-messages">
           <p class="muted small">Loading messages...</p>
         </div>
@@ -390,6 +398,9 @@
     <div class="card mb-16">
       <h2>My Lobbies</h2>
       <p class="muted">View your upcoming meetups or revisit past groups.</p>
+      <p class="zero-clutter-note-inline muted small">
+        No awkward dead WhatsApp groups. Meet, vibe, hang out on campus, swap socials if you want to stay in touch, and let the lobby auto-archive 24 hours later.
+      </p>
     </div>
 
     <p id="my-lobbies-error" class="error-text hidden" role="alert"></p>

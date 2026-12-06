@@ -153,6 +153,8 @@ const ICEBREAKERS = {
 
 // Meetups within 60 minutes of each other are treated as overlapping time slots
 const CONFLICT_WINDOW_MS = 60 * 60 * 1000;
+// Lobby chat locks and archives 24 hours after the scheduled meetup time
+const EXPIRY_GRACE_MS = 24 * 60 * 60 * 1000;
 
 // ===== App State =====
 let currentUser = null;
@@ -164,6 +166,7 @@ let lobbyReturnView = "dashboard";
 let unsubscribeLobby = null;
 let unsubscribeMessages = null;
 let currentIcebreaker = "";
+let expiryRefreshTimer = null;
 
 // ===== Grab DOM Elements =====
 const loadingView = document.getElementById("loading-view");
@@ -233,6 +236,7 @@ const lobbyPageStatusEl = document.getElementById("lobby-page-status");
 const detailInterestEl = document.getElementById("detail-interest");
 const detailActivityEl = document.getElementById("detail-activity");
 const detailStatusEl = document.getElementById("detail-status");
+const detailEndedBadgeEl = document.getElementById("detail-ended-badge");
 const detailTitleEl = document.getElementById("detail-title");
 const detailMemberCountEl = document.getElementById("detail-member-count");
 const detailDateTimeEl = document.getElementById("detail-datetime");
@@ -240,6 +244,7 @@ const detailLocationEl = document.getElementById("detail-location");
 const shuffleIcebreakerBtn = document.getElementById("shuffle-icebreaker-btn");
 const icebreakerQuestionEl = document.getElementById("icebreaker-question");
 const lobbyMembersListEl = document.getElementById("lobby-members-list");
+const chatLockedBannerEl = document.getElementById("chat-locked-banner");
 const chatMessagesEl = document.getElementById("chat-messages");
 const chatForm = document.getElementById("chat-form");
 const chatInput = document.getElementById("chat-input");
@@ -306,7 +311,15 @@ themeToggleBtn.addEventListener("click", () => {
 });
 
 // ===== Helper Functions =====
+function stopExpiryRefreshTimer() {
+  if (expiryRefreshTimer) {
+    clearInterval(expiryRefreshTimer);
+    expiryRefreshTimer = null;
+  }
+}
+
 function showView(viewToShow) {
+  stopExpiryRefreshTimer();
   loadingView.classList.add("hidden");
   landingView.classList.add("hidden");
   profileView.classList.add("hidden");
@@ -389,6 +402,7 @@ function isProfileComplete(profile) {
 }
 
 function cleanupLobbyListeners() {
+  stopExpiryRefreshTimer();
   if (unsubscribeLobby) {
     unsubscribeLobby();
     unsubscribeLobby = null;
@@ -399,6 +413,14 @@ function cleanupLobbyListeners() {
   }
   activeLobbyId = null;
   activeLobbyData = null;
+}
+
+// Auto-expiry helper: returns true when current time is more than 24 hours after dateTime
+function isLobbyExpired(lobby) {
+  if (!lobby?.dateTime) return false;
+  const startMs = new Date(lobby.dateTime).getTime();
+  if (Number.isNaN(startMs)) return false;
+  return Date.now() > startMs + EXPIRY_GRACE_MS;
 }
 
 function hasTimeConflict(targetIso, userUpcomingLobbies, ignoreLobbyId = null) {
@@ -831,6 +853,7 @@ if (window.location.protocol === "file:") {
       (l) =>
         Array.isArray(l.memberIds) &&
         l.memberIds.includes(currentUser.uid) &&
+        !isLobbyExpired(l) &&
         new Date(l.dateTime).getTime() >= nowMs
     );
   }
@@ -869,6 +892,7 @@ if (window.location.protocol === "file:") {
     const selectedFilter = filterInterestSelect.value || "all";
 
     let openLobbies = allLobbiesCache.filter((lobby) => {
+      if (isLobbyExpired(lobby)) return false;
       const isUpcoming = new Date(lobby.dateTime).getTime() >= nowMs;
       const isOpen =
         lobby.status === "open" &&
@@ -1116,7 +1140,7 @@ if (window.location.protocol === "file:") {
     if (target.memberIds.includes(currentUser.uid)) {
       throw new Error("You are already in this lobby.");
     }
-    if (new Date(target.dateTime).getTime() <= Date.now()) {
+    if (isLobbyExpired(target) || new Date(target.dateTime).getTime() <= Date.now()) {
       throw new Error("This lobby's scheduled time has already passed.");
     }
 
@@ -1139,6 +1163,9 @@ if (window.location.protocol === "file:") {
 
       if (members.includes(currentUser.uid)) {
         throw new Error("You are already in this lobby.");
+      }
+      if (isLobbyExpired(data) || new Date(data.dateTime).getTime() <= Date.now()) {
+        throw new Error("This lobby's scheduled time has already passed.");
       }
       if (data.status === "full" || (hasMaxLimit(data) && members.length >= data.maxMembers)) {
         throw new Error("Sorry, this lobby is already full.");
@@ -1213,8 +1240,9 @@ if (window.location.protocol === "file:") {
       const userInterests = currentUserProfile.interests || [];
       const userUpcoming = getUserUpcomingLobbies(allLobbiesCache);
 
-      // Find open upcoming lobbies matching user's interests with no time conflict
+      // Find open upcoming (non-expired) lobbies matching user's interests with no time conflict
       const candidates = allLobbiesCache.filter((lobby) => {
+        if (isLobbyExpired(lobby)) return false;
         const isOpen =
           lobby.status === "open" &&
           Array.isArray(lobby.memberIds) &&
@@ -1428,6 +1456,44 @@ if (window.location.protocol === "file:") {
     );
   }
 
+  function syncLobbyExpiryUI(lobby) {
+    if (!lobby) return;
+    const members = Array.isArray(lobby.memberIds) ? lobby.memberIds : [];
+    const isMember = members.includes(currentUser.uid);
+    const adminActive = isAdmin(currentUser);
+    const expired = isLobbyExpired(lobby);
+    const isBeforeStart = new Date(lobby.dateTime).getTime() > Date.now();
+
+    detailEndedBadgeEl.classList.toggle("hidden", !expired);
+
+    // Leave button only allowed for members before scheduled start time (and never when expired)
+    if (isMember && !expired && isBeforeStart) {
+      leaveLobbyBtn.classList.remove("hidden");
+    } else {
+      leaveLobbyBtn.classList.add("hidden");
+    }
+
+    // Lock chat input when expired (past messages remain readable for members/admin)
+    if (isMember || adminActive) {
+      if (expired) {
+        chatLockedBannerEl.classList.remove("hidden");
+        chatForm.classList.add("hidden");
+        chatInput.disabled = true;
+        chatSendBtn.disabled = true;
+      } else {
+        chatLockedBannerEl.classList.add("hidden");
+        chatForm.classList.remove("hidden");
+        chatInput.disabled = false;
+        chatSendBtn.disabled = false;
+      }
+    } else {
+      chatLockedBannerEl.classList.toggle("hidden", !expired);
+      chatForm.classList.toggle("hidden", expired);
+      chatInput.disabled = true;
+      chatSendBtn.disabled = true;
+    }
+  }
+
   async function openLobbyPage(lobbyId, returnTo = "dashboard", statusMessage = "") {
     cleanupLobbyListeners();
     activeLobbyId = lobbyId;
@@ -1436,6 +1502,8 @@ if (window.location.protocol === "file:") {
 
     clearMessage(lobbyPageErrorEl);
     clearMessage(chatErrorEl);
+    chatLockedBannerEl.classList.add("hidden");
+    chatForm.classList.remove("hidden");
     if (statusMessage) {
       showMessage(lobbyPageStatusEl, statusMessage);
     } else {
@@ -1449,6 +1517,12 @@ if (window.location.protocol === "file:") {
 
     let chatStarted = false;
     let lastMembersKey = "";
+
+    expiryRefreshTimer = setInterval(() => {
+      if (activeLobbyData) {
+        syncLobbyExpiryUI(activeLobbyData);
+      }
+    }, 30000);
 
     unsubscribeLobby = onSnapshot(
       doc(db, "lobbies", lobbyId),
@@ -1464,7 +1538,6 @@ if (window.location.protocol === "file:") {
 
         const members = Array.isArray(lobby.memberIds) ? lobby.memberIds : [];
         const isMember = members.includes(currentUser.uid);
-        const isBeforeStart = new Date(lobby.dateTime).getTime() > Date.now();
 
         detailTitleEl.textContent = lobby.title;
         detailInterestEl.textContent = capitalize(lobby.interest);
@@ -1481,17 +1554,12 @@ if (window.location.protocol === "file:") {
           icebreakerQuestionEl.textContent = currentIcebreaker;
         }
 
-        // Admin buttons on Lobby Page
+        // Admin buttons on Lobby Page (Delete remains working on expired lobbies)
         const adminActive = isAdmin(currentUser);
         adminLobbyEditBtn.classList.toggle("hidden", !adminActive);
         adminLobbyDeleteBtn.classList.toggle("hidden", !adminActive);
 
-        // Leave button only allowed for members before scheduled start time
-        if (isMember && isBeforeStart) {
-          leaveLobbyBtn.classList.remove("hidden");
-        } else {
-          leaveLobbyBtn.classList.add("hidden");
-        }
+        syncLobbyExpiryUI(lobby);
 
         const membersKey = members.join(",");
         if (membersKey !== lastMembersKey) {
@@ -1501,8 +1569,6 @@ if (window.location.protocol === "file:") {
 
         if ((isMember || adminActive) && !chatStarted) {
           chatStarted = true;
-          chatInput.disabled = false;
-          chatSendBtn.disabled = false;
           subscribeToChat(lobbyId);
         } else if (!isMember && !adminActive) {
           if (unsubscribeMessages) {
@@ -1512,8 +1578,6 @@ if (window.location.protocol === "file:") {
           chatStarted = false;
           chatMessagesEl.innerHTML =
             '<p class="muted small">Join this lobby to view and send chat messages.</p>';
-          chatInput.disabled = true;
-          chatSendBtn.disabled = true;
         }
       },
       (error) => {
@@ -1537,6 +1601,10 @@ if (window.location.protocol === "file:") {
     clearMessage(chatErrorEl);
 
     if (!activeLobbyId || !activeLobbyData) return;
+    if (isLobbyExpired(activeLobbyData)) {
+      showMessage(chatErrorEl, "This meetup has ended — chat is now locked.");
+      return;
+    }
     const text = chatInput.value.trim();
     if (!text) return;
 
@@ -1692,6 +1760,13 @@ if (window.location.protocol === "file:") {
         "pill " + (lobby.status === "full" ? "pill-full" : "pill-open");
       statusPill.textContent = capitalize(lobby.status);
       badges.appendChild(statusPill);
+
+      if (isLobbyExpired(lobby)) {
+        const endedPill = document.createElement("span");
+        endedPill.className = "pill pill-ended";
+        endedPill.textContent = "Ended";
+        badges.appendChild(endedPill);
+      }
 
       const titleEl = document.createElement("h4");
       titleEl.textContent = lobby.title;
@@ -1971,11 +2046,11 @@ if (window.location.protocol === "file:") {
 
       const nowMs = Date.now();
       const upcoming = myLobbies
-        .filter((l) => new Date(l.dateTime).getTime() >= nowMs)
+        .filter((l) => !isLobbyExpired(l) && new Date(l.dateTime).getTime() >= nowMs)
         .sort((a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime());
 
       const past = myLobbies
-        .filter((l) => new Date(l.dateTime).getTime() < nowMs)
+        .filter((l) => isLobbyExpired(l) || new Date(l.dateTime).getTime() < nowMs)
         .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
 
       renderMyLobbyCards(

@@ -1021,3 +1021,32 @@ textarea:focus {
     display: none;
   }
 }
+
+/* ===== Auto-Expiring Lobbies & Zero-Clutter Note ===== */
+.pill-ended {
+  background: var(--pill-bg);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.chat-locked-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--admin-bg);
+  color: var(--admin-text);
+  border: 1px solid var(--admin-border);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.zero-clutter-note {
+  margin: 22px auto 0;
+  max-width: 680px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.zero-clutter-note-inline {
+  margin-top: 6px;
+}
