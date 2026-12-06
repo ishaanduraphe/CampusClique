@@ -10,6 +10,13 @@
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-size='30' font-weight='800'%3ECC%3C/text%3E%3C/svg%3E"
   />
   <link rel="stylesheet" href="style.css" />
+  <script>
+    (function () {
+      const saved = localStorage.getItem("campusclique-theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = saved || (prefersDark ? "dark" : "light");
+    })();
+  </script>
 </head>
 <body>
 
@@ -17,18 +24,30 @@
   <header class="navbar">
     <div class="logo" id="logo-btn">Campus<span>Clique</span></div>
 
-    <!-- Shown only when signed in -->
-    <div id="nav-user" class="nav-user hidden">
-      <nav id="nav-links" class="nav-links hidden" aria-label="Main navigation">
-        <button id="nav-dashboard-btn" type="button" class="nav-link active">Dashboard</button>
-        <button id="nav-mylobbies-btn" type="button" class="nav-link">My Lobbies</button>
-        <button id="nav-profile-btn" type="button" class="nav-link">Profile</button>
-      </nav>
-      <div class="nav-account">
-        <span id="nav-user-name"></span>
-        <span id="admin-badge" class="pill pill-admin hidden">Admin</span>
-        <button id="logout-btn" type="button" class="btn-outline">Sign Out</button>
+    <div class="nav-right">
+      <!-- Shown only when signed in -->
+      <div id="nav-user" class="nav-user hidden">
+        <nav id="nav-links" class="nav-links hidden" aria-label="Main navigation">
+          <button id="nav-dashboard-btn" type="button" class="nav-link active">Dashboard</button>
+          <button id="nav-mylobbies-btn" type="button" class="nav-link">My Lobbies</button>
+          <button id="nav-profile-btn" type="button" class="nav-link">Profile</button>
+        </nav>
+        <div class="nav-account">
+          <span id="nav-user-name"></span>
+          <span id="admin-badge" class="pill pill-admin hidden">Admin</span>
+          <button id="logout-btn" type="button" class="btn-outline">Sign Out</button>
+        </div>
       </div>
+
+      <button
+        id="theme-toggle-btn"
+        type="button"
+        class="btn-outline btn-theme"
+        aria-label="Toggle dark mode"
+        title="Toggle light/dark mode"
+      >
+        🌙 Dark
+      </button>
     </div>
   </header>
 

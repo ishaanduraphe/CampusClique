@@ -181,6 +181,7 @@ const navMyLobbiesBtn = document.getElementById("nav-mylobbies-btn");
 const navProfileBtn = document.getElementById("nav-profile-btn");
 const navUserName = document.getElementById("nav-user-name");
 const adminBadgeEl = document.getElementById("admin-badge");
+const themeToggleBtn = document.getElementById("theme-toggle-btn");
 const googleSignInBtn = document.getElementById("google-signin-btn");
 const logoutBtn = document.getElementById("logout-btn");
 const authError = document.getElementById("auth-error");
@@ -282,6 +283,27 @@ let editingLobbySource = "dashboard";
 // Tracks all available & selected interests in the Profile form
 let profileSelectedInterests = new Set();
 let profileAvailableInterests = [...DEFAULT_INTERESTS];
+
+// ===== Theme Toggle (Light / Dark Mode) =====
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  if (theme === "dark") {
+    themeToggleBtn.textContent = "☀️ Light";
+    themeToggleBtn.setAttribute("aria-pressed", "true");
+  } else {
+    themeToggleBtn.textContent = "🌙 Dark";
+    themeToggleBtn.setAttribute("aria-pressed", "false");
+  }
+}
+
+applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+
+themeToggleBtn.addEventListener("click", () => {
+  const nextTheme =
+    document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("campusclique-theme", nextTheme);
+  applyTheme(nextTheme);
+});
 
 // ===== Helper Functions =====
 function showView(viewToShow) {
