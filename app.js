@@ -167,6 +167,9 @@ let unsubscribeLobby = null;
 let unsubscribeMessages = null;
 let currentIcebreaker = "";
 let expiryRefreshTimer = null;
+let allUsersCache = [];
+let allReportsCache = [];
+let activeAdminTab = "users";
 
 // ===== Grab DOM Elements =====
 const loadingView = document.getElementById("loading-view");
@@ -175,6 +178,7 @@ const profileView = document.getElementById("profile-view");
 const dashboardView = document.getElementById("dashboard-view");
 const lobbyView = document.getElementById("lobby-view");
 const myLobbiesView = document.getElementById("my-lobbies-view");
+const adminView = document.getElementById("admin-view");
 
 const logoBtn = document.getElementById("logo-btn");
 const navUser = document.getElementById("nav-user");
@@ -182,6 +186,7 @@ const navLinks = document.getElementById("nav-links");
 const navDashboardBtn = document.getElementById("nav-dashboard-btn");
 const navMyLobbiesBtn = document.getElementById("nav-mylobbies-btn");
 const navProfileBtn = document.getElementById("nav-profile-btn");
+const navAdminBtn = document.getElementById("nav-admin-btn");
 const navUserName = document.getElementById("nav-user-name");
 const adminBadgeEl = document.getElementById("admin-badge");
 const themeToggleBtn = document.getElementById("theme-toggle-btn");
@@ -256,6 +261,32 @@ const myLobbiesErrorEl = document.getElementById("my-lobbies-error");
 const upcomingLobbiesListEl = document.getElementById("upcoming-lobbies-list");
 const pastLobbiesListEl = document.getElementById("past-lobbies-list");
 
+// Admin Panel Elements
+const adminRefreshBtn = document.getElementById("admin-refresh-btn");
+const adminStatUsersEl = document.getElementById("admin-stat-users");
+const adminStatReportsEl = document.getElementById("admin-stat-reports");
+const adminStatLobbiesEl = document.getElementById("admin-stat-lobbies");
+const adminStatExpiredEl = document.getElementById("admin-stat-expired");
+const adminReportsCountPillEl = document.getElementById("admin-reports-count-pill");
+const adminTabUsersBtn = document.getElementById("admin-tab-users");
+const adminTabReportsBtn = document.getElementById("admin-tab-reports");
+const adminTabLobbiesBtn = document.getElementById("admin-tab-lobbies");
+const adminErrorEl = document.getElementById("admin-error");
+const adminStatusEl = document.getElementById("admin-status");
+const adminPanelUsersEl = document.getElementById("admin-panel-users");
+const adminPanelReportsEl = document.getElementById("admin-panel-reports");
+const adminPanelLobbiesEl = document.getElementById("admin-panel-lobbies");
+const adminUsersSummaryEl = document.getElementById("admin-users-summary");
+const adminUserSearchInput = document.getElementById("admin-user-search");
+const adminUserYearSelect = document.getElementById("admin-user-year");
+const adminUserDivisionInput = document.getElementById("admin-user-division");
+const adminUsersListEl = document.getElementById("admin-users-list");
+const adminReportsListEl = document.getElementById("admin-reports-list");
+const adminLobbiesSummaryEl = document.getElementById("admin-lobbies-summary");
+const adminLobbySearchInput = document.getElementById("admin-lobby-search");
+const adminLobbyFilterSelect = document.getElementById("admin-lobby-filter");
+const adminLobbiesListEl = document.getElementById("admin-lobbies-list");
+
 // Report Modal Elements
 const reportModal = document.getElementById("report-modal");
 const reportCloseBtn = document.getElementById("report-close-btn");
@@ -326,6 +357,7 @@ function showView(viewToShow) {
   dashboardView.classList.add("hidden");
   lobbyView.classList.add("hidden");
   myLobbiesView.classList.add("hidden");
+  adminView.classList.add("hidden");
 
   viewToShow.classList.remove("hidden");
 }
@@ -334,6 +366,7 @@ function setActiveNav(activeBtn) {
   navDashboardBtn.classList.remove("active");
   navMyLobbiesBtn.classList.remove("active");
   navProfileBtn.classList.remove("active");
+  navAdminBtn.classList.remove("active");
   if (activeBtn) {
     activeBtn.classList.add("active");
   }
@@ -634,13 +667,16 @@ if (window.location.protocol === "file:") {
       navUser.classList.add("hidden");
       navLinks.classList.add("hidden");
       adminBadgeEl.classList.add("hidden");
+      navAdminBtn.classList.add("hidden");
       showView(landingView);
       return;
     }
 
     currentUser = user;
     navUserName.textContent = user.displayName || user.email || "Student";
-    adminBadgeEl.classList.toggle("hidden", !isAdmin(user));
+    const adminUser = isAdmin(user);
+    adminBadgeEl.classList.toggle("hidden", !adminUser);
+    navAdminBtn.classList.toggle("hidden", !adminUser);
     navUser.classList.remove("hidden");
 
     try {
@@ -681,6 +717,10 @@ if (window.location.protocol === "file:") {
 
   navProfileBtn.addEventListener("click", () => {
     openProfilePage(false);
+  });
+
+  navAdminBtn.addEventListener("click", () => {
+    openAdminPanel();
   });
 
   profileCancelBtn.addEventListener("click", () => {
@@ -1435,8 +1475,23 @@ if (window.location.protocol === "file:") {
           const createdDate = msg.createdAt ? msg.createdAt.toDate() : null;
           time.textContent = formatTimeOnly(createdDate);
 
+          const actionsSpan = document.createElement("span");
+          actionsSpan.className = "chat-msg-actions";
+          actionsSpan.appendChild(time);
+
+          if (isAdmin(currentUser)) {
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "chat-delete-btn";
+            delBtn.textContent = "Delete";
+            delBtn.addEventListener("click", () =>
+              handleAdminDeleteMessage(lobbyId, docSnap.id, delBtn)
+            );
+            actionsSpan.appendChild(delBtn);
+          }
+
           meta.appendChild(sender);
-          meta.appendChild(time);
+          meta.appendChild(actionsSpan);
 
           const textEl = document.createElement("div");
           textEl.className = "chat-msg-text";
@@ -1498,7 +1553,13 @@ if (window.location.protocol === "file:") {
     cleanupLobbyListeners();
     activeLobbyId = lobbyId;
     lobbyReturnView = returnTo;
-    setActiveNav(returnTo === "mylobbies" ? navMyLobbiesBtn : navDashboardBtn);
+    setActiveNav(
+      returnTo === "mylobbies"
+        ? navMyLobbiesBtn
+        : returnTo === "admin"
+          ? navAdminBtn
+          : navDashboardBtn
+    );
 
     clearMessage(lobbyPageErrorEl);
     clearMessage(chatErrorEl);
@@ -1590,6 +1651,8 @@ if (window.location.protocol === "file:") {
   lobbyBackBtn.addEventListener("click", () => {
     if (lobbyReturnView === "mylobbies") {
       openMyLobbies();
+    } else if (lobbyReturnView === "admin") {
+      openAdminPanel();
     } else {
       openDashboard();
     }
@@ -1666,6 +1729,8 @@ if (window.location.protocol === "file:") {
 
       if (lobbyReturnView === "mylobbies") {
         await openMyLobbies();
+      } else if (lobbyReturnView === "admin") {
+        await openAdminPanel(activeAdminTab, "You left the lobby.");
       } else {
         await openDashboard("You left the lobby.");
       }
@@ -1838,6 +1903,22 @@ if (window.location.protocol === "file:") {
     containerEl.appendChild(deleteBtn);
   }
 
+  async function handleAdminDeleteMessage(lobbyId, msgId, btnEl) {
+    if (!isAdmin(currentUser)) return;
+    if (!confirm("Delete this chat message permanently?")) return;
+
+    clearMessage(chatErrorEl);
+    btnEl.disabled = true;
+
+    try {
+      await deleteDoc(doc(db, "lobbies", lobbyId, "messages", msgId));
+    } catch (error) {
+      console.error("Failed to delete chat message:", error);
+      showMessage(chatErrorEl, "Could not delete message: " + error.message);
+      btnEl.disabled = false;
+    }
+  }
+
   async function handleAdminDeleteLobby(lobbyId, sourceView, errorEl) {
     if (!isAdmin(currentUser)) return;
     if (!confirm("Delete this lobby permanently?")) return;
@@ -1849,11 +1930,15 @@ if (window.location.protocol === "file:") {
       if (sourceView === "lobby") {
         if (lobbyReturnView === "mylobbies") {
           await openMyLobbies();
+        } else if (lobbyReturnView === "admin") {
+          await openAdminPanel(activeAdminTab, "Lobby deleted.");
         } else {
           await openDashboard("Lobby deleted.");
         }
       } else if (sourceView === "mylobbies") {
         await openMyLobbies();
+      } else if (sourceView === "admin") {
+        await openAdminPanel("lobbies", "Lobby deleted.");
       } else {
         await openDashboard("Lobby deleted.");
       }
@@ -2003,6 +2088,8 @@ if (window.location.protocol === "file:") {
         showMessage(lobbyPageStatusEl, "Lobby updated.");
       } else if (savedSource === "mylobbies") {
         await openMyLobbies();
+      } else if (savedSource === "admin") {
+        await openAdminPanel("lobbies", "Lobby updated.");
       } else {
         await openDashboard("Lobby updated.");
       }
@@ -2069,4 +2156,417 @@ if (window.location.protocol === "file:") {
       showMessage(myLobbiesErrorEl, "Could not load your lobbies: " + error.message);
     }
   }
+
+  // ===== 15. Admin & Moderation Panel (Students, Reports, All Lobbies) =====
+  function switchAdminTab(tabName) {
+    activeAdminTab = tabName;
+
+    const tabs = [
+      { key: "users", btn: adminTabUsersBtn, panel: adminPanelUsersEl },
+      { key: "reports", btn: adminTabReportsBtn, panel: adminPanelReportsEl },
+      { key: "lobbies", btn: adminTabLobbiesBtn, panel: adminPanelLobbiesEl }
+    ];
+
+    for (const tab of tabs) {
+      const isSelected = tab.key === tabName;
+      tab.btn.classList.toggle("active", isSelected);
+      tab.btn.setAttribute("aria-selected", String(isSelected));
+      tab.panel.classList.toggle("hidden", !isSelected);
+    }
+  }
+
+  function updateAdminStats() {
+    const expiredCount = allLobbiesCache.filter((l) => isLobbyExpired(l)).length;
+    adminStatUsersEl.textContent = String(allUsersCache.length);
+    adminStatReportsEl.textContent = String(allReportsCache.length);
+    adminStatLobbiesEl.textContent = String(allLobbiesCache.length);
+    adminStatExpiredEl.textContent = String(expiredCount);
+    adminReportsCountPillEl.textContent = String(allReportsCache.length);
+  }
+
+  async function openAdminPanel(tabName = activeAdminTab, statusMessage = "") {
+    if (!isAdmin(currentUser)) return;
+    cleanupLobbyListeners();
+    setActiveNav(navAdminBtn);
+    clearMessage(adminErrorEl);
+
+    if (statusMessage) {
+      showMessage(adminStatusEl, statusMessage);
+    } else {
+      clearMessage(adminStatusEl);
+    }
+
+    showView(adminView);
+    switchAdminTab(tabName);
+
+    adminUsersListEl.innerHTML = '<p class="muted small">Loading students...</p>';
+    adminReportsListEl.innerHTML = '<p class="muted small">Loading reports...</p>';
+    adminLobbiesListEl.innerHTML = '<p class="muted small">Loading lobbies...</p>';
+
+    try {
+      const [usersSnap, reportsSnap] = await Promise.all([
+        getDocs(collection(db, "users")),
+        getDocs(collection(db, "reports")),
+        fetchAllLobbies()
+      ]);
+
+      allUsersCache = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      allReportsCache = reportsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+      updateAdminStats();
+      renderAdminUsers();
+      renderAdminReports();
+      renderAdminLobbies();
+    } catch (error) {
+      console.error("Failed to load Admin Panel:", error);
+      adminUsersListEl.innerHTML = "";
+      adminReportsListEl.innerHTML = "";
+      adminLobbiesListEl.innerHTML = "";
+      showMessage(adminErrorEl, "Could not load admin data: " + error.message);
+    }
+  }
+
+  function renderAdminUsers() {
+    const search = adminUserSearchInput.value.trim().toLowerCase();
+    const yearFilter = adminUserYearSelect.value || "all";
+    const divFilter = adminUserDivisionInput.value.trim().toLowerCase();
+
+    const filtered = allUsersCache
+      .filter((user) => {
+        const matchesYear = yearFilter === "all" || user.year === yearFilter;
+        const matchesDiv =
+          !divFilter || String(user.division || "").toLowerCase().includes(divFilter);
+        const haystack = [user.name, user.rollNo, user.email]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        const matchesSearch = !search || haystack.includes(search);
+        return matchesYear && matchesDiv && matchesSearch;
+      })
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+
+    adminUsersSummaryEl.textContent = `Showing ${filtered.length} of ${allUsersCache.length} registered students`;
+    adminUsersListEl.innerHTML = "";
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent = "No student profiles match your current filter.";
+      adminUsersListEl.appendChild(empty);
+      return;
+    }
+
+    for (const student of filtered) {
+      const card = document.createElement("article");
+      card.className = "admin-item-card";
+
+      const header = document.createElement("div");
+      header.className = "admin-item-header";
+
+      const titleWrap = document.createElement("div");
+      const nameEl = document.createElement("h4");
+      const isSelf = student.id === currentUser.uid;
+      nameEl.textContent = isSelf ? `${student.name || "Unnamed"} (You)` : student.name || "Unnamed";
+
+      const subEl = document.createElement("p");
+      subEl.className = "muted small";
+      subEl.textContent = `${student.year || "?"} • Div ${student.division || "?"} • Roll ${student.rollNo || "?"}`;
+
+      titleWrap.appendChild(nameEl);
+      titleWrap.appendChild(subEl);
+      header.appendChild(titleWrap);
+
+      if (!isSelf) {
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "btn-outline btn-danger-outline btn-sm";
+        removeBtn.textContent = "Remove Profile";
+        removeBtn.addEventListener("click", () => handleAdminDeleteUser(student, removeBtn));
+        header.appendChild(removeBtn);
+      }
+
+      card.appendChild(header);
+
+      if (student.email) {
+        const emailEl = document.createElement("p");
+        emailEl.className = "muted small";
+        emailEl.textContent = student.email;
+        card.appendChild(emailEl);
+      }
+
+      if (student.bio) {
+        const bioEl = document.createElement("p");
+        bioEl.className = "admin-bio";
+        bioEl.textContent = `"${student.bio}"`;
+        card.appendChild(bioEl);
+      }
+
+      const interestsWrap = document.createElement("div");
+      interestsWrap.className = "badge-row";
+      for (const interest of student.interests || []) {
+        const pill = document.createElement("span");
+        pill.className = "pill pill-accent";
+        pill.textContent = capitalize(interest);
+        interestsWrap.appendChild(pill);
+      }
+      card.appendChild(interestsWrap);
+
+      adminUsersListEl.appendChild(card);
+    }
+  }
+
+  async function handleAdminDeleteUser(student, btnEl) {
+    if (!isAdmin(currentUser) || student.id === currentUser.uid) return;
+    if (!confirm(`Remove profile for "${student.name || student.id}"?`)) return;
+
+    clearMessage(adminErrorEl);
+    btnEl.disabled = true;
+
+    try {
+      await deleteDoc(doc(db, "users", student.id));
+      allUsersCache = allUsersCache.filter((u) => u.id !== student.id);
+      updateAdminStats();
+      renderAdminUsers();
+      renderAdminReports();
+      showMessage(adminStatusEl, `Removed profile for ${student.name || "student"}.`);
+    } catch (error) {
+      console.error("Failed to remove user profile:", error);
+      showMessage(adminErrorEl, "Could not remove profile: " + error.message);
+      btnEl.disabled = false;
+    }
+  }
+
+  function renderAdminReports() {
+    const usersById = new Map(allUsersCache.map((u) => [u.id, u]));
+    const lobbiesById = new Map(allLobbiesCache.map((l) => [l.id, l]));
+
+    const sorted = [...allReportsCache].sort((a, b) => {
+      const aMs = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+      const bMs = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+      return bMs - aMs;
+    });
+
+    adminReportsListEl.innerHTML = "";
+
+    if (sorted.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent = "No reports right now. Everything looks clean!";
+      adminReportsListEl.appendChild(empty);
+      return;
+    }
+
+    for (const report of sorted) {
+      const card = document.createElement("article");
+      card.className = "admin-item-card";
+
+      const lobby = lobbiesById.get(report.lobbyId);
+      const reporter = usersById.get(report.reportedBy);
+
+      const header = document.createElement("div");
+      header.className = "admin-item-header";
+
+      const infoWrap = document.createElement("div");
+      const titleEl = document.createElement("h4");
+      titleEl.textContent = lobby ? lobby.title : `Deleted Lobby (${report.lobbyId})`;
+
+      const metaEl = document.createElement("p");
+      metaEl.className = "muted small";
+      const reporterLabel = reporter
+        ? `${reporter.name} (Roll ${reporter.rollNo} • ${reporter.year} Div ${reporter.division})`
+        : report.reportedBy;
+      const timeLabel = report.createdAt?.toDate
+        ? formatDateTime(report.createdAt.toDate().toISOString())
+        : "Unknown time";
+      metaEl.textContent = `Reported by ${reporterLabel} • ${timeLabel}`;
+
+      infoWrap.appendChild(titleEl);
+      infoWrap.appendChild(metaEl);
+
+      const actionsWrap = document.createElement("div");
+      actionsWrap.className = "card-actions";
+
+      if (lobby) {
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn-outline btn-sm";
+        openBtn.textContent = "Open Lobby";
+        openBtn.addEventListener("click", () => openLobbyPage(lobby.id, "admin"));
+        actionsWrap.appendChild(openBtn);
+      }
+
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "btn-outline btn-danger-outline btn-sm";
+      dismissBtn.textContent = "Dismiss";
+      dismissBtn.addEventListener("click", () => handleAdminDismissReport(report.id, dismissBtn));
+      actionsWrap.appendChild(dismissBtn);
+
+      header.appendChild(infoWrap);
+      header.appendChild(actionsWrap);
+
+      const reasonBox = document.createElement("div");
+      reasonBox.className = "report-reason-box";
+      reasonBox.textContent = report.reason;
+
+      card.appendChild(header);
+      card.appendChild(reasonBox);
+      adminReportsListEl.appendChild(card);
+    }
+  }
+
+  async function handleAdminDismissReport(reportId, btnEl) {
+    if (!isAdmin(currentUser)) return;
+    if (!confirm("Dismiss and delete this report?")) return;
+
+    clearMessage(adminErrorEl);
+    btnEl.disabled = true;
+
+    try {
+      await deleteDoc(doc(db, "reports", reportId));
+      allReportsCache = allReportsCache.filter((r) => r.id !== reportId);
+      updateAdminStats();
+      renderAdminReports();
+      showMessage(adminStatusEl, "Report dismissed.");
+    } catch (error) {
+      console.error("Failed to dismiss report:", error);
+      showMessage(adminErrorEl, "Could not dismiss report: " + error.message);
+      btnEl.disabled = false;
+    }
+  }
+
+  function renderAdminLobbies() {
+    const nowMs = Date.now();
+    const search = adminLobbySearchInput.value.trim().toLowerCase();
+    const stateFilter = adminLobbyFilterSelect.value || "all";
+
+    const filtered = allLobbiesCache
+      .filter((lobby) => {
+        const expired = isLobbyExpired(lobby);
+        const past = !expired && new Date(lobby.dateTime).getTime() < nowMs;
+        const full = !expired && !past && isLobbyFull(lobby);
+        const open = !expired && !past && !full;
+
+        let matchesState = true;
+        if (stateFilter === "open") matchesState = open;
+        else if (stateFilter === "full") matchesState = full;
+        else if (stateFilter === "past") matchesState = past;
+        else if (stateFilter === "expired") matchesState = expired;
+
+        const haystack = [lobby.title, lobby.interest, lobby.location, lobby.activityType]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        const matchesSearch = !search || haystack.includes(search);
+
+        return matchesState && matchesSearch;
+      })
+      .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
+
+    adminLobbiesSummaryEl.textContent = `Showing ${filtered.length} of ${allLobbiesCache.length} total lobbies`;
+    adminLobbiesListEl.innerHTML = "";
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent = "No lobbies match your current filter.";
+      adminLobbiesListEl.appendChild(empty);
+      return;
+    }
+
+    for (const lobby of filtered) {
+      const expired = isLobbyExpired(lobby);
+      const past = !expired && new Date(lobby.dateTime).getTime() < nowMs;
+
+      const card = document.createElement("article");
+      card.className = "lobby-card";
+
+      const top = document.createElement("div");
+      top.className = "lobby-card-top";
+
+      const left = document.createElement("div");
+      const badges = document.createElement("div");
+      badges.className = "badge-row";
+
+      const interestPill = document.createElement("span");
+      interestPill.className = "pill pill-accent";
+      interestPill.textContent = capitalize(lobby.interest);
+      badges.appendChild(interestPill);
+
+      const activityPill = document.createElement("span");
+      activityPill.className = "pill";
+      activityPill.textContent = capitalize(lobby.activityType);
+      badges.appendChild(activityPill);
+
+      const statusPill = document.createElement("span");
+      statusPill.className = "pill " + (lobby.status === "full" ? "pill-full" : "pill-open");
+      statusPill.textContent = capitalize(lobby.status);
+      badges.appendChild(statusPill);
+
+      if (expired) {
+        const endedPill = document.createElement("span");
+        endedPill.className = "pill pill-ended";
+        endedPill.textContent = "Expired";
+        badges.appendChild(endedPill);
+      } else if (past) {
+        const pastPill = document.createElement("span");
+        pastPill.className = "pill pill-ended";
+        pastPill.textContent = "Past (<24h)";
+        badges.appendChild(pastPill);
+      }
+
+      const titleEl = document.createElement("h4");
+      titleEl.textContent = lobby.title;
+
+      left.appendChild(badges);
+      left.appendChild(titleEl);
+
+      const countEl = document.createElement("span");
+      countEl.className = "pill";
+      countEl.textContent = formatMemberCount(lobby);
+
+      top.appendChild(left);
+      top.appendChild(countEl);
+
+      const meta = document.createElement("div");
+      meta.className = "lobby-meta";
+      meta.textContent = `📅 ${formatDateTime(lobby.dateTime)} • 📍 ${lobby.location}`;
+
+      const footer = document.createElement("div");
+      footer.className = "lobby-card-footer";
+
+      const idSpan = document.createElement("span");
+      idSpan.className = "muted small";
+      idSpan.textContent = `ID: ${lobby.id}`;
+
+      const actionsWrap = document.createElement("div");
+      actionsWrap.className = "card-actions";
+      appendAdminCardButtons(actionsWrap, lobby, "admin", adminErrorEl);
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn-outline btn-sm";
+      openBtn.textContent = "Open";
+      openBtn.addEventListener("click", () => openLobbyPage(lobby.id, "admin"));
+      actionsWrap.appendChild(openBtn);
+
+      footer.appendChild(idSpan);
+      footer.appendChild(actionsWrap);
+
+      card.appendChild(top);
+      card.appendChild(meta);
+      card.appendChild(footer);
+      adminLobbiesListEl.appendChild(card);
+    }
+  }
+
+  adminRefreshBtn.addEventListener("click", () => openAdminPanel(activeAdminTab));
+  adminTabUsersBtn.addEventListener("click", () => switchAdminTab("users"));
+  adminTabReportsBtn.addEventListener("click", () => switchAdminTab("reports"));
+  adminTabLobbiesBtn.addEventListener("click", () => switchAdminTab("lobbies"));
+  adminUserSearchInput.addEventListener("input", renderAdminUsers);
+  adminUserYearSelect.addEventListener("change", renderAdminUsers);
+  adminUserDivisionInput.addEventListener("input", renderAdminUsers);
+  adminLobbySearchInput.addEventListener("input", renderAdminLobbies);
+  adminLobbyFilterSelect.addEventListener("change", renderAdminLobbies);
 }

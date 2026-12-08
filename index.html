@@ -31,6 +31,7 @@
           <button id="nav-dashboard-btn" type="button" class="nav-link active">Dashboard</button>
           <button id="nav-mylobbies-btn" type="button" class="nav-link">My Lobbies</button>
           <button id="nav-profile-btn" type="button" class="nav-link">Profile</button>
+          <button id="nav-admin-btn" type="button" class="nav-link hidden">Admin</button>
         </nav>
         <div class="nav-account">
           <span id="nav-user-name"></span>
@@ -413,6 +414,127 @@
     <section>
       <h3 class="section-title">Past Lobbies</h3>
       <div id="past-lobbies-list" class="lobbies-grid"></div>
+    </section>
+  </main>
+
+  <!-- VIEW 6: ADMIN & MODERATION PANEL (Admin only) -->
+  <main id="admin-view" class="page-container hidden">
+    <div class="card mb-16">
+      <div class="section-header mb-12">
+        <div>
+          <h2>Admin &amp; Moderation Panel</h2>
+          <p class="muted">Manage registered students, review reports, and clean up lobbies.</p>
+        </div>
+        <button id="admin-refresh-btn" type="button" class="btn-outline">Refresh</button>
+      </div>
+
+      <div class="admin-stats-grid">
+        <div class="admin-stat-box">
+          <span id="admin-stat-users" class="admin-stat-value">0</span>
+          <span class="muted small">Registered Students</span>
+        </div>
+        <div class="admin-stat-box">
+          <span id="admin-stat-reports" class="admin-stat-value">0</span>
+          <span class="muted small">Open Reports</span>
+        </div>
+        <div class="admin-stat-box">
+          <span id="admin-stat-lobbies" class="admin-stat-value">0</span>
+          <span class="muted small">Total Lobbies</span>
+        </div>
+        <div class="admin-stat-box">
+          <span id="admin-stat-expired" class="admin-stat-value">0</span>
+          <span class="muted small">Expired Lobbies</span>
+        </div>
+      </div>
+
+      <div class="admin-tabs" role="tablist" aria-label="Admin sections">
+        <button id="admin-tab-users" type="button" class="admin-tab active" role="tab" aria-selected="true">
+          Students Directory
+        </button>
+        <button id="admin-tab-reports" type="button" class="admin-tab" role="tab" aria-selected="false">
+          Reports Inbox <span id="admin-reports-count-pill" class="pill pill-admin">0</span>
+        </button>
+        <button id="admin-tab-lobbies" type="button" class="admin-tab" role="tab" aria-selected="false">
+          All Lobbies
+        </button>
+      </div>
+    </div>
+
+    <p id="admin-error" class="error-text hidden" role="alert"></p>
+    <p id="admin-status" class="status-banner hidden" role="status"></p>
+
+    <!-- Tab 1: Registered Students Directory -->
+    <section id="admin-panel-users" class="card">
+      <div class="section-header">
+        <div>
+          <h3>Registered Students</h3>
+          <p id="admin-users-summary" class="muted small">Loading students...</p>
+        </div>
+      </div>
+
+      <div class="admin-filters">
+        <input
+          id="admin-user-search"
+          type="text"
+          placeholder="Search by name, roll no, or email..."
+          aria-label="Search students"
+        />
+        <select id="admin-user-year" aria-label="Filter by year">
+          <option value="all">All years</option>
+          <option value="FE">FE</option>
+          <option value="SE">SE</option>
+          <option value="TE">TE</option>
+          <option value="BE">BE</option>
+        </select>
+        <input
+          id="admin-user-division"
+          type="text"
+          maxlength="10"
+          placeholder="Division (e.g. 5 or A)"
+          aria-label="Filter by division"
+        />
+      </div>
+
+      <div id="admin-users-list" class="lobbies-grid"></div>
+    </section>
+
+    <!-- Tab 2: Reports Inbox -->
+    <section id="admin-panel-reports" class="card hidden">
+      <div class="section-header">
+        <div>
+          <h3>Reports Inbox</h3>
+          <p class="muted small">Review lobby reports submitted by students.</p>
+        </div>
+      </div>
+      <div id="admin-reports-list" class="lobbies-list"></div>
+    </section>
+
+    <!-- Tab 3: All Lobbies Moderation -->
+    <section id="admin-panel-lobbies" class="card hidden">
+      <div class="section-header">
+        <div>
+          <h3>All Lobbies</h3>
+          <p id="admin-lobbies-summary" class="muted small">Active, past, and expired lobbies.</p>
+        </div>
+      </div>
+
+      <div class="admin-filters">
+        <input
+          id="admin-lobby-search"
+          type="text"
+          placeholder="Search lobbies by title, interest, or location..."
+          aria-label="Search lobbies"
+        />
+        <select id="admin-lobby-filter" aria-label="Filter lobbies by state">
+          <option value="all">All lobbies</option>
+          <option value="open">Open</option>
+          <option value="full">Full</option>
+          <option value="past">Past (within 24h)</option>
+          <option value="expired">Expired (24h+)</option>
+        </select>
+      </div>
+
+      <div id="admin-lobbies-list" class="lobbies-list"></div>
     </section>
   </main>
 
