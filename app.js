@@ -155,10 +155,14 @@ const ICEBREAKERS = {
 const CONFLICT_WINDOW_MS = 60 * 60 * 1000;
 // Lobby chat locks and archives 24 hours after the scheduled meetup time
 const EXPIRY_GRACE_MS = 24 * 60 * 60 * 1000;
+// Anti-spam limits for regular students (active upcoming non-expired lobbies)
+const MAX_ACTIVE_UPCOMING_LOBBIES = 3;
+const MAX_CREATED_UPCOMING_LOBBIES = 2;
 
 // ===== App State =====
 let currentUser = null;
 let currentUserProfile = null;
+let isCurrentUserSuspended = false;
 let allLobbiesCache = [];
 let activeLobbyId = null;
 let activeLobbyData = null;
@@ -168,11 +172,15 @@ let unsubscribeMessages = null;
 let currentIcebreaker = "";
 let expiryRefreshTimer = null;
 let allUsersCache = [];
+let allBannedUsersCache = [];
 let allReportsCache = [];
 let activeAdminTab = "users";
 
 // ===== Grab DOM Elements =====
 const loadingView = document.getElementById("loading-view");
+const suspendedView = document.getElementById("suspended-view");
+const suspendedReasonEl = document.getElementById("suspended-reason");
+const suspendedSignOutBtn = document.getElementById("suspended-signout-btn");
 const landingView = document.getElementById("landing-view");
 const profileView = document.getElementById("profile-view");
 const dashboardView = document.getElementById("dashboard-view");
@@ -281,6 +289,8 @@ const adminUserSearchInput = document.getElementById("admin-user-search");
 const adminUserYearSelect = document.getElementById("admin-user-year");
 const adminUserDivisionInput = document.getElementById("admin-user-division");
 const adminUsersListEl = document.getElementById("admin-users-list");
+const adminBannedSectionEl = document.getElementById("admin-banned-section");
+const adminBannedListEl = document.getElementById("admin-banned-list");
 const adminReportsListEl = document.getElementById("admin-reports-list");
 const adminLobbiesSummaryEl = document.getElementById("admin-lobbies-summary");
 const adminLobbySearchInput = document.getElementById("admin-lobby-search");
@@ -352,6 +362,7 @@ function stopExpiryRefreshTimer() {
 function showView(viewToShow) {
   stopExpiryRefreshTimer();
   loadingView.classList.add("hidden");
+  suspendedView.classList.add("hidden");
   landingView.classList.add("hidden");
   profileView.classList.add("hidden");
   dashboardView.classList.add("hidden");
@@ -657,9 +668,14 @@ if (window.location.protocol === "file:") {
     }
   });
 
+  suspendedSignOutBtn.addEventListener("click", () => {
+    logoutBtn.click();
+  });
+
   // ===== 2. Auth State Observer (First-Login Routing) =====
   onAuthStateChanged(auth, async (user) => {
     cleanupLobbyListeners();
+    isCurrentUserSuspended = false;
 
     if (!user) {
       currentUser = null;
@@ -680,6 +696,22 @@ if (window.location.protocol === "file:") {
     navUser.classList.remove("hidden");
 
     try {
+      // Check suspension status before reading user/lobby collections
+      if (!adminUser) {
+        const banSnap = await getDoc(doc(db, "bannedUsers", user.uid));
+        if (banSnap.exists()) {
+          isCurrentUserSuspended = true;
+          currentUserProfile = null;
+          navLinks.classList.add("hidden");
+          const banData = banSnap.data();
+          suspendedReasonEl.textContent = banData?.reason
+            ? `Reason: ${banData.reason}`
+            : "Your access to CampusClique has been restricted by an administrator.";
+          showView(suspendedView);
+          return;
+        }
+      }
+
       const userSnap = await getDoc(doc(db, "users", user.uid));
       const profileData = userSnap.exists() ? userSnap.data() : null;
 
@@ -702,7 +734,7 @@ if (window.location.protocol === "file:") {
 
   // ===== 3. Navbar Navigation =====
   logoBtn.addEventListener("click", () => {
-    if (currentUser && isProfileComplete(currentUserProfile)) {
+    if (currentUser && !isCurrentUserSuspended && isProfileComplete(currentUserProfile)) {
       openDashboard();
     }
   });
@@ -893,6 +925,16 @@ if (window.location.protocol === "file:") {
       (l) =>
         Array.isArray(l.memberIds) &&
         l.memberIds.includes(currentUser.uid) &&
+        !isLobbyExpired(l) &&
+        new Date(l.dateTime).getTime() >= nowMs
+    );
+  }
+
+  function getUserCreatedUpcomingLobbies(lobbies) {
+    const nowMs = Date.now();
+    return lobbies.filter(
+      (l) =>
+        l.createdBy === currentUser.uid &&
         !isLobbyExpired(l) &&
         new Date(l.dateTime).getTime() >= nowMs
     );
@@ -1132,6 +1174,25 @@ if (window.location.protocol === "file:") {
     try {
       await fetchAllLobbies();
       const userUpcoming = getUserUpcomingLobbies(allLobbiesCache);
+      const userCreatedUpcoming = getUserCreatedUpcomingLobbies(allLobbiesCache);
+
+      if (!isAdmin(currentUser)) {
+        if (userUpcoming.length >= MAX_ACTIVE_UPCOMING_LOBBIES) {
+          showMessage(
+            createLobbyErrorEl,
+            `You can only be in up to ${MAX_ACTIVE_UPCOMING_LOBBIES} active upcoming lobbies at a time. Leave an existing lobby first.`
+          );
+          return;
+        }
+        if (userCreatedUpcoming.length >= MAX_CREATED_UPCOMING_LOBBIES) {
+          showMessage(
+            createLobbyErrorEl,
+            `You can only host up to ${MAX_CREATED_UPCOMING_LOBBIES} upcoming lobbies at a time to keep the Dashboard clutter-free.`
+          );
+          return;
+        }
+      }
+
       const conflict = hasTimeConflict(parsedDate.toISOString(), userUpcoming);
       if (conflict) {
         showMessage(
@@ -1182,6 +1243,12 @@ if (window.location.protocol === "file:") {
     }
     if (isLobbyExpired(target) || new Date(target.dateTime).getTime() <= Date.now()) {
       throw new Error("This lobby's scheduled time has already passed.");
+    }
+
+    if (!isAdmin(currentUser) && userUpcoming.length >= MAX_ACTIVE_UPCOMING_LOBBIES) {
+      throw new Error(
+        `You can only be in up to ${MAX_ACTIVE_UPCOMING_LOBBIES} active upcoming lobbies at a time. Leave another lobby first.`
+      );
     }
 
     const conflict = hasTimeConflict(target.dateTime, userUpcoming, lobbyId);
@@ -1279,6 +1346,15 @@ if (window.location.protocol === "file:") {
       const nowMs = Date.now();
       const userInterests = currentUserProfile.interests || [];
       const userUpcoming = getUserUpcomingLobbies(allLobbiesCache);
+      const userCreatedUpcoming = getUserCreatedUpcomingLobbies(allLobbiesCache);
+
+      if (!isAdmin(currentUser) && userUpcoming.length >= MAX_ACTIVE_UPCOMING_LOBBIES) {
+        showMessage(
+          joinLobbyErrorEl,
+          `You can only be in up to ${MAX_ACTIVE_UPCOMING_LOBBIES} active upcoming lobbies at a time. Leave another lobby first.`
+        );
+        return;
+      }
 
       // Find open upcoming (non-expired) lobbies matching user's interests with no time conflict
       const candidates = allLobbiesCache.filter((lobby) => {
@@ -1310,6 +1386,14 @@ if (window.location.protocol === "file:") {
           `Matched! You joined "${bestMatch.title}".`
         );
       } else {
+        if (!isAdmin(currentUser) && userCreatedUpcoming.length >= MAX_CREATED_UPCOMING_LOBBIES) {
+          showMessage(
+            joinLobbyErrorEl,
+            `No matching open lobby right now, and you already host ${MAX_CREATED_UPCOMING_LOBBIES} upcoming lobbies.`
+          );
+          return;
+        }
+
         // No match -> create a new open lobby for the user's top interest
         const topInterest = userInterests[0] || "canteen";
         const { activityType, location } = pickDefaultActivityAndLocation(topInterest);
@@ -1370,15 +1454,32 @@ if (window.location.protocol === "file:") {
       );
 
       lobbyMembersListEl.innerHTML = "";
+      const adminActive = isAdmin(currentUser);
       for (const member of profiles) {
         const card = document.createElement("div");
         card.className = "member-card";
+
+        const headerRow = document.createElement("div");
+        headerRow.className = "member-card-header";
 
         const nameEl = document.createElement("div");
         nameEl.className = "member-name";
         const displayName = member.data?.name || "Student";
         nameEl.textContent =
           member.uid === currentUser.uid ? `${displayName} (You)` : displayName;
+
+        headerRow.appendChild(nameEl);
+
+        if (adminActive && member.uid !== currentUser.uid) {
+          const kickBtn = document.createElement("button");
+          kickBtn.type = "button";
+          kickBtn.className = "btn-outline btn-danger-outline btn-sm";
+          kickBtn.textContent = "Kick";
+          kickBtn.addEventListener("click", () =>
+            handleAdminKickMember(activeLobbyId, member.uid, displayName, kickBtn)
+          );
+          headerRow.appendChild(kickBtn);
+        }
 
         const subEl = document.createElement("div");
         subEl.className = "member-sub";
@@ -1418,7 +1519,7 @@ if (window.location.protocol === "file:") {
           }
         }
 
-        card.appendChild(nameEl);
+        card.appendChild(headerRow);
         card.appendChild(subEl);
         card.appendChild(sharedWrap);
         lobbyMembersListEl.appendChild(card);
@@ -1903,6 +2004,42 @@ if (window.location.protocol === "file:") {
     containerEl.appendChild(deleteBtn);
   }
 
+  async function handleAdminKickMember(lobbyId, targetUid, displayName, btnEl) {
+    if (!isAdmin(currentUser) || !lobbyId || targetUid === currentUser.uid) return;
+    if (!confirm(`Remove ${displayName} from this lobby?`)) return;
+
+    clearMessage(lobbyPageErrorEl);
+    btnEl.disabled = true;
+
+    try {
+      const lobbyRef = doc(db, "lobbies", lobbyId);
+      await runTransaction(db, async (transaction) => {
+        const snap = await transaction.get(lobbyRef);
+        if (!snap.exists()) {
+          throw new Error("Lobby no longer exists.");
+        }
+        const data = snap.data();
+        const members = Array.isArray(data.memberIds) ? [...data.memberIds] : [];
+        const updatedMembers = members.filter((uid) => uid !== targetUid);
+
+        // Reopen a full lobby if kicking a member drops it below maxMembers
+        const nextStatus =
+          hasMaxLimit(data) && updatedMembers.length >= data.maxMembers ? "full" : "open";
+
+        transaction.update(lobbyRef, {
+          memberIds: updatedMembers,
+          status: nextStatus
+        });
+      });
+
+      showMessage(lobbyPageStatusEl, `Removed ${displayName} from the lobby.`);
+    } catch (error) {
+      console.error("Failed to kick member:", error);
+      showMessage(lobbyPageErrorEl, "Could not remove member: " + error.message);
+      btnEl.disabled = false;
+    }
+  }
+
   async function handleAdminDeleteMessage(lobbyId, msgId, btnEl) {
     if (!isAdmin(currentUser)) return;
     if (!confirm("Delete this chat message permanently?")) return;
@@ -2204,13 +2341,15 @@ if (window.location.protocol === "file:") {
     adminLobbiesListEl.innerHTML = '<p class="muted small">Loading lobbies...</p>';
 
     try {
-      const [usersSnap, reportsSnap] = await Promise.all([
+      const [usersSnap, bannedSnap, reportsSnap] = await Promise.all([
         getDocs(collection(db, "users")),
+        getDocs(collection(db, "bannedUsers")),
         getDocs(collection(db, "reports")),
         fetchAllLobbies()
       ]);
 
       allUsersCache = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      allBannedUsersCache = bannedSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
       allReportsCache = reportsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
       updateAdminStats();
@@ -2230,6 +2369,7 @@ if (window.location.protocol === "file:") {
     const search = adminUserSearchInput.value.trim().toLowerCase();
     const yearFilter = adminUserYearSelect.value || "all";
     const divFilter = adminUserDivisionInput.value.trim().toLowerCase();
+    const bannedById = new Map(allBannedUsersCache.map((b) => [b.id, b]));
 
     const filtered = allUsersCache
       .filter((user) => {
@@ -2253,65 +2393,200 @@ if (window.location.protocol === "file:") {
       empty.className = "muted small";
       empty.textContent = "No student profiles match your current filter.";
       adminUsersListEl.appendChild(empty);
+    } else {
+      for (const student of filtered) {
+        const card = document.createElement("article");
+        card.className = "admin-item-card";
+
+        const header = document.createElement("div");
+        header.className = "admin-item-header";
+
+        const titleWrap = document.createElement("div");
+        const nameEl = document.createElement("h4");
+        const isSelf = student.id === currentUser.uid;
+        const isBanned = bannedById.has(student.id);
+        nameEl.textContent = isSelf ? `${student.name || "Unnamed"} (You)` : student.name || "Unnamed";
+
+        const subEl = document.createElement("p");
+        subEl.className = "muted small";
+        subEl.textContent = `${student.year || "?"} • Div ${student.division || "?"} • Roll ${student.rollNo || "?"}`;
+
+        if (isBanned) {
+          const banPill = document.createElement("span");
+          banPill.className = "pill pill-full mb-12";
+          banPill.textContent = "Suspended";
+          titleWrap.appendChild(banPill);
+        }
+
+        titleWrap.appendChild(nameEl);
+        titleWrap.appendChild(subEl);
+        header.appendChild(titleWrap);
+
+        if (!isSelf) {
+          const actionsWrap = document.createElement("div");
+          actionsWrap.className = "card-actions";
+
+          if (isBanned) {
+            const unbanBtn = document.createElement("button");
+            unbanBtn.type = "button";
+            unbanBtn.className = "btn-outline btn-sm";
+            unbanBtn.textContent = "Unban";
+            unbanBtn.addEventListener("click", () =>
+              handleAdminUnbanUser(student.id, student.name, unbanBtn)
+            );
+            actionsWrap.appendChild(unbanBtn);
+          } else {
+            const banBtn = document.createElement("button");
+            banBtn.type = "button";
+            banBtn.className = "btn-outline btn-danger-outline btn-sm";
+            banBtn.textContent = "Ban";
+            banBtn.addEventListener("click", () => handleAdminBanUser(student, banBtn));
+            actionsWrap.appendChild(banBtn);
+          }
+
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "btn-outline btn-danger-outline btn-sm";
+          removeBtn.textContent = "Remove";
+          removeBtn.addEventListener("click", () => handleAdminDeleteUser(student, removeBtn));
+          actionsWrap.appendChild(removeBtn);
+
+          header.appendChild(actionsWrap);
+        }
+
+        card.appendChild(header);
+
+        if (student.email) {
+          const emailEl = document.createElement("p");
+          emailEl.className = "muted small";
+          emailEl.textContent = student.email;
+          card.appendChild(emailEl);
+        }
+
+        if (student.bio) {
+          const bioEl = document.createElement("p");
+          bioEl.className = "admin-bio";
+          bioEl.textContent = `"${student.bio}"`;
+          card.appendChild(bioEl);
+        }
+
+        const interestsWrap = document.createElement("div");
+        interestsWrap.className = "badge-row";
+        for (const interest of student.interests || []) {
+          const pill = document.createElement("span");
+          pill.className = "pill pill-accent";
+          pill.textContent = capitalize(interest);
+          interestsWrap.appendChild(pill);
+        }
+        card.appendChild(interestsWrap);
+
+        adminUsersListEl.appendChild(card);
+      }
+    }
+
+    renderAdminBannedUsers();
+  }
+
+  function renderAdminBannedUsers() {
+    adminBannedListEl.innerHTML = "";
+    if (allBannedUsersCache.length === 0) {
+      adminBannedSectionEl.classList.add("hidden");
       return;
     }
 
-    for (const student of filtered) {
+    adminBannedSectionEl.classList.remove("hidden");
+    for (const banDoc of allBannedUsersCache) {
       const card = document.createElement("article");
       card.className = "admin-item-card";
 
       const header = document.createElement("div");
       header.className = "admin-item-header";
 
-      const titleWrap = document.createElement("div");
-      const nameEl = document.createElement("h4");
-      const isSelf = student.id === currentUser.uid;
-      nameEl.textContent = isSelf ? `${student.name || "Unnamed"} (You)` : student.name || "Unnamed";
+      const info = document.createElement("div");
+      const title = document.createElement("h4");
+      title.textContent = banDoc.name || banDoc.email || banDoc.id;
 
-      const subEl = document.createElement("p");
-      subEl.className = "muted small";
-      subEl.textContent = `${student.year || "?"} • Div ${student.division || "?"} • Roll ${student.rollNo || "?"}`;
+      const meta = document.createElement("p");
+      meta.className = "muted small";
+      meta.textContent = [banDoc.email, `UID: ${banDoc.id}`].filter(Boolean).join(" • ");
 
-      titleWrap.appendChild(nameEl);
-      titleWrap.appendChild(subEl);
-      header.appendChild(titleWrap);
+      info.appendChild(title);
+      info.appendChild(meta);
 
-      if (!isSelf) {
-        const removeBtn = document.createElement("button");
-        removeBtn.type = "button";
-        removeBtn.className = "btn-outline btn-danger-outline btn-sm";
-        removeBtn.textContent = "Remove Profile";
-        removeBtn.addEventListener("click", () => handleAdminDeleteUser(student, removeBtn));
-        header.appendChild(removeBtn);
-      }
+      const unbanBtn = document.createElement("button");
+      unbanBtn.type = "button";
+      unbanBtn.className = "btn-outline btn-sm";
+      unbanBtn.textContent = "Unban";
+      unbanBtn.addEventListener("click", () =>
+        handleAdminUnbanUser(banDoc.id, banDoc.name || banDoc.email, unbanBtn)
+      );
 
+      header.appendChild(info);
+      header.appendChild(unbanBtn);
       card.appendChild(header);
 
-      if (student.email) {
-        const emailEl = document.createElement("p");
-        emailEl.className = "muted small";
-        emailEl.textContent = student.email;
-        card.appendChild(emailEl);
+      if (banDoc.reason) {
+        const reasonEl = document.createElement("p");
+        reasonEl.className = "muted small";
+        reasonEl.textContent = `Reason: ${banDoc.reason}`;
+        card.appendChild(reasonEl);
       }
 
-      if (student.bio) {
-        const bioEl = document.createElement("p");
-        bioEl.className = "admin-bio";
-        bioEl.textContent = `"${student.bio}"`;
-        card.appendChild(bioEl);
-      }
+      adminBannedListEl.appendChild(card);
+    }
+  }
 
-      const interestsWrap = document.createElement("div");
-      interestsWrap.className = "badge-row";
-      for (const interest of student.interests || []) {
-        const pill = document.createElement("span");
-        pill.className = "pill pill-accent";
-        pill.textContent = capitalize(interest);
-        interestsWrap.appendChild(pill);
-      }
-      card.appendChild(interestsWrap);
+  async function handleAdminBanUser(student, btnEl) {
+    if (!isAdmin(currentUser) || student.id === currentUser.uid) return;
+    const reasonInput = prompt(
+      `Suspend "${student.name || student.id}"? Enter an optional reason:`,
+      "Violated community guidelines"
+    );
+    if (reasonInput === null) return;
 
-      adminUsersListEl.appendChild(card);
+    const reason = reasonInput.trim().slice(0, 500);
+    clearMessage(adminErrorEl);
+    btnEl.disabled = true;
+
+    try {
+      const banPayload = {
+        uid: student.id,
+        name: String(student.name || "").slice(0, 80),
+        email: String(student.email || "").slice(0, 254),
+        reason,
+        bannedBy: currentUser.uid,
+        createdAt: serverTimestamp()
+      };
+      await setDoc(doc(db, "bannedUsers", student.id), banPayload);
+      allBannedUsersCache = [
+        ...allBannedUsersCache.filter((b) => b.id !== student.id),
+        { id: student.id, ...banPayload }
+      ];
+      renderAdminUsers();
+      showMessage(adminStatusEl, `Suspended ${student.name || "student"}.`);
+    } catch (error) {
+      console.error("Failed to ban user:", error);
+      showMessage(adminErrorEl, "Could not suspend user: " + error.message);
+      btnEl.disabled = false;
+    }
+  }
+
+  async function handleAdminUnbanUser(uid, label, btnEl) {
+    if (!isAdmin(currentUser)) return;
+    if (!confirm(`Restore access for "${label || uid}"?`)) return;
+
+    clearMessage(adminErrorEl);
+    btnEl.disabled = true;
+
+    try {
+      await deleteDoc(doc(db, "bannedUsers", uid));
+      allBannedUsersCache = allBannedUsersCache.filter((b) => b.id !== uid);
+      renderAdminUsers();
+      showMessage(adminStatusEl, `Unbanned ${label || "student"}.`);
+    } catch (error) {
+      console.error("Failed to unban user:", error);
+      showMessage(adminErrorEl, "Could not unban user: " + error.message);
+      btnEl.disabled = false;
     }
   }
 

@@ -1164,6 +1164,25 @@ textarea:focus {
   font-style: italic;
 }
 
+.suspended-card {
+  margin-top: 32px;
+  border-color: var(--danger-border);
+}
+
+.member-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.admin-banned-section {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
 .report-reason-box {
   background: var(--surface-subtle);
   border: 1px solid var(--border);

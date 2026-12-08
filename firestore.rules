@@ -27,9 +27,9 @@ service cloud.firestore {
     //   - createdAt: timestamp (optional, immutable for owner, recent on owner create)
     //   - updatedAt: timestamp (optional, recent when set/modified by owner)
     // Access:
-    //   - get: any authenticated user (needed for lobby member cards; email is optional)
+    //   - get: any non-banned authenticated user (needed for lobby member cards; email is optional) or admin
     //   - list: admin only (prevents bulk user scraping)
-    //   - create/update: owner (strictly validated) or admin
+    //   - create/update: non-banned owner (strictly validated) or admin
     //   - delete: admin only
     //
     // Collection: lobbies
@@ -41,15 +41,15 @@ service cloud.firestore {
     //   - dateTime: string (required, 10..40 chars ISO/datetime string; editable by admin)
     //   - location: string (required, 1..80 chars; editable by admin)
     //   - maxMembers: int or null (optional, 2..50 or null/omitted for unlimited; editable by admin)
-    //   - memberIds: list<string> (required, 0..50 UIDs, <= maxMembers when maxMembers is int; [creatorUid] on create)
+    //   - memberIds: list<string> (required, 0..50 UIDs, <= maxMembers when maxMembers is int; [creatorUid] on create; admin can only remove existing members)
     //   - createdBy: string (required, immutable, equals request.auth.uid on create)
     //   - status: string (required, "open" or "full"; regular users must have "full" iff maxMembers is int and memberIds.size() == maxMembers, else "open"; admin can lock/unlock freely)
     //   - createdAt: timestamp (optional, immutable, recent on create)
     // Access:
-    //   - read: any authenticated user
-    //   - create: authenticated creator only (strictly validated)
-    //   - update: regular users join/leave only (strictly validated), or admin edit of lobby metadata/status (createdBy/createdAt/memberIds unchanged)
-    //   - delete: lobby creator or admin
+    //   - read: any non-banned authenticated user or admin
+    //   - create: non-banned authenticated creator only (strictly validated)
+    //   - update: non-banned regular users join/leave only (strictly validated), or admin edit of lobby metadata/status and member removal (createdBy/createdAt unchanged, updated memberIds must be a subset of existing memberIds)
+    //   - delete: non-banned lobby creator or admin
     //
     // Subcollection: lobbies/{lobbyId}/messages
     // Document ID: {msgId}
@@ -59,8 +59,8 @@ service cloud.firestore {
     //   - senderName: string (required, 1..80 chars)
     //   - createdAt: timestamp (required, must equal request.time for serverTimestamp())
     // Access:
-    //   - read: lobby members or admin
-    //   - create: lobby members or admin (strictly validated)
+    //   - read: non-banned lobby members or admin
+    //   - create: non-banned lobby members or admin (strictly validated)
     //   - update: denied
     //   - delete: admin only
     //
@@ -73,8 +73,23 @@ service cloud.firestore {
     //   - createdAt: timestamp (required, must equal request.time for serverTimestamp())
     // Access:
     //   - read/delete: admin only
-    //   - create: any authenticated user (strictly validated)
+    //   - create: any non-banned authenticated user or admin (strictly validated)
     //   - update: denied
+    //
+    // Collection: bannedUsers
+    // Document ID: {uid}
+    // Fields:
+    //   - uid: string (required, equals document ID {uid})
+    //   - name: string (optional, 0..80 chars)
+    //   - email: string (optional, 0..254 chars)
+    //   - reason: string (optional, 0..500 chars)
+    //   - bannedBy: string (required, equals admin request.auth.uid)
+    //   - createdAt: timestamp (optional)
+    // Access:
+    //   - get: authenticated user reading their own {uid} doc (to check suspension status on login) or admin
+    //   - list: admin only
+    //   - create/update: admin only (strictly validated)
+    //   - delete: admin only
     //
     // ===============================================================
 
@@ -94,6 +109,12 @@ service cloud.firestore {
         request.auth.token.email_verified == true &&
         'email' in request.auth.token &&
         request.auth.token.email == "ishaan.duraphe@gmail.com";
+    }
+
+    // Check if the user is currently banned/suspended
+    function isBannedUser() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid));
     }
 
     // Check if user owns the resource (for user-owned documents)
@@ -304,8 +325,7 @@ service cloud.firestore {
     function isValidAdminLobbyUpdate(data) {
       return areImmutableFieldsUnchanged([
           'createdBy',
-          'createdAt',
-          'memberIds'
+          'createdAt'
         ]) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title',
@@ -314,10 +334,12 @@ service cloud.firestore {
           'dateTime',
           'location',
           'maxMembers',
+          'memberIds',
           'status'
         ]) &&
         isValidLobbyBase(data) &&
-        isValidMemberIds(data);
+        isValidMemberIds(data) &&
+        resource.data.memberIds.hasAll(data.memberIds);
     }
 
     function isLobbyJoin() {
@@ -388,35 +410,68 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Domain Validators (Banned Users)
+    // ===============================================================
+
+    function isValidBannedUser(data, uid) {
+      return hasOnlyAllowedFields([
+          'uid',
+          'name',
+          'email',
+          'reason',
+          'bannedBy',
+          'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'uid',
+          'bannedBy'
+        ]) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid == uid &&
+        data.bannedBy is string &&
+        data.bannedBy == request.auth.uid &&
+        isValidOptionalString('name', 0, 80) &&
+        isValidOptionalString('email', 0, 254) &&
+        isValidOptionalString('reason', 0, 500) &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    // ===============================================================
     // Collection Rules
     // ===============================================================
 
-    // User profiles: any signed-in user can get by UID (for lobby member cards);
-    // listing and deletion are restricted to admin; owners can create/update with strict validation.
+    // User profiles: any non-banned signed-in user (or admin) can get by UID (for lobby member cards);
+    // listing and deletion are restricted to admin; non-banned owners (or admin) can create/update with strict validation.
     match /users/{uid} {
-      allow get: if isAuthenticated();
+      allow get: if isAuthenticated() && (!isBannedUser() || isAdmin());
       allow list: if isAdmin();
       allow create: if (isOwner(uid) &&
+        !isBannedUser() &&
         isValidUserCreatedTimestamps() &&
         isValidUser(request.resource.data)) || isAdmin();
       allow update: if (isOwner(uid) &&
+        !isBannedUser() &&
         areImmutableFieldsUnchanged(['createdAt']) &&
         isValidUserUpdatedTimestamps() &&
         isValidUser(request.resource.data)) || isAdmin();
       allow delete: if isAdmin();
     }
 
-    // Lobbies: signed-in users can read/create lobbies or join/leave;
-    // admin can edit lobby metadata and lock/unlock status; creator or admin can delete.
+    // Lobbies: non-banned signed-in users can read/create lobbies or join/leave;
+    // admin can edit lobby metadata, lock/unlock status, and remove existing members; non-banned creator or admin can delete.
     match /lobbies/{lobbyId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && (!isBannedUser() || isAdmin());
       allow create: if isAuthenticated() &&
+        !isBannedUser() &&
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.memberIds == [request.auth.uid] &&
         request.resource.data.status == 'open' &&
         (!('createdAt' in request.resource.data) || isRecent(request.resource.data.createdAt)) &&
         isValidLobby(request.resource.data);
       allow update: if (isAuthenticated() &&
+        !isBannedUser() &&
         areImmutableFieldsUnchanged([
           'createdBy',
           'title',
@@ -432,25 +487,34 @@ service cloud.firestore {
         (isLobbyJoin() || isLobbyLeave())) ||
         (isAdmin() && isValidAdminLobbyUpdate(request.resource.data));
       allow delete: if isAuthenticated() &&
-        (isAdmin() || (resource != null && 'createdBy' in resource.data && resource.data.createdBy == request.auth.uid));
+        (isAdmin() || (!isBannedUser() && resource != null && 'createdBy' in resource.data && resource.data.createdBy == request.auth.uid));
 
-      // Lobby chat messages: accessible to current lobby members or admin; only admin can delete.
+      // Lobby chat messages: accessible to non-banned current lobby members or admin; only admin can delete.
       match /messages/{msgId} {
-        allow read: if isAuthenticated() && (isLobbyMember(lobbyId) || isAdmin());
+        allow read: if isAuthenticated() && ((!isBannedUser() && isLobbyMember(lobbyId)) || isAdmin());
         allow create: if isAuthenticated() &&
-          (isLobbyMember(lobbyId) || isAdmin()) &&
+          ((!isBannedUser() && isLobbyMember(lobbyId)) || isAdmin()) &&
           isValidMessage(request.resource.data);
         allow update: if false;
         allow delete: if isAdmin();
       }
     }
 
-    // Abuse/safety reports: signed-in users can submit reports; only admin can read or delete.
+    // Abuse/safety reports: non-banned signed-in users (or admin) can submit reports; only admin can read or delete.
     match /reports/{reportId} {
       allow read: if isAdmin();
       allow create: if isAuthenticated() &&
+        (!isBannedUser() || isAdmin()) &&
         isValidReport(request.resource.data);
       allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Banned/suspended users: signed-in users can read only their own suspension doc; admin has full read/write/delete access.
+    match /bannedUsers/{uid} {
+      allow get: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidBannedUser(request.resource.data, uid);
       allow delete: if isAdmin();
     }
 

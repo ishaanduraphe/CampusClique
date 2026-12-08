@@ -57,6 +57,20 @@
     <p class="muted">Loading CampusClique...</p>
   </main>
 
+  <!-- Account Suspended View (shown to banned users) -->
+  <main id="suspended-view" class="page-container hidden">
+    <div class="card form-card suspended-card">
+      <div class="badge-row">
+        <span class="pill pill-full">Account Suspended</span>
+      </div>
+      <h2>Your CampusClique account has been suspended</h2>
+      <p id="suspended-reason" class="muted mb-16">
+        Your access to CampusClique has been restricted by an administrator.
+      </p>
+      <button id="suspended-signout-btn" type="button" class="btn-outline">Sign Out</button>
+    </div>
+  </main>
+
   <!-- VIEW 1: LANDING PAGE (shown when logged out) -->
   <main id="landing-view" class="hidden">
     <section class="hero">
@@ -496,6 +510,11 @@
       </div>
 
       <div id="admin-users-list" class="lobbies-grid"></div>
+
+      <div id="admin-banned-section" class="admin-banned-section hidden">
+        <h4 class="mb-12">Suspended Accounts</h4>
+        <div id="admin-banned-list" class="lobbies-list"></div>
+      </div>
     </section>
 
     <!-- Tab 2: Reports Inbox -->
