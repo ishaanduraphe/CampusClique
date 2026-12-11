@@ -673,6 +673,10 @@ textarea:focus {
 
 .automatch-actions {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .dashboard-grid {
@@ -1191,7 +1195,66 @@ textarea:focus {
   font-size: 0.92rem;
 }
 
+/* ===== Campus Commute / Travel Buddy ===== */
+.commute-hero-card {
+  background: var(--matched-bg);
+  border-color: var(--matched-border);
+  box-shadow: var(--card-shadow), 0 0 26px rgba(6, 182, 212, 0.12);
+}
+
+.commute-hero-card h2 {
+  font-size: 1.35rem;
+  margin-bottom: 4px;
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.commute-match-bar {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1.4fr auto;
+  gap: 12px;
+  align-items: end;
+  margin-top: 16px;
+}
+
+.commute-match-bar .form-group {
+  margin-bottom: 0;
+}
+
+.commute-match-btn-wrap {
+  display: flex;
+  align-items: flex-end;
+}
+
+.commute-filter-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.commute-filter-row select {
+  min-width: 140px;
+  width: auto;
+}
+
+.pill-commute {
+  background: rgba(6, 182, 212, 0.15);
+  color: #0891b2;
+  border: 1px solid rgba(6, 182, 212, 0.42);
+}
+
+[data-theme="dark"] .pill-commute {
+  color: #67e8f9;
+  background: rgba(6, 182, 212, 0.2);
+}
+
 @media (max-width: 820px) {
+  .commute-match-bar {
+    grid-template-columns: 1fr;
+  }
+
   .admin-stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }

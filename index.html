@@ -29,6 +29,7 @@
       <div id="nav-user" class="nav-user hidden">
         <nav id="nav-links" class="nav-links hidden" aria-label="Main navigation">
           <button id="nav-dashboard-btn" type="button" class="nav-link active">Dashboard</button>
+          <button id="nav-commute-btn" type="button" class="nav-link">Commute</button>
           <button id="nav-mylobbies-btn" type="button" class="nav-link">My Lobbies</button>
           <button id="nav-profile-btn" type="button" class="nav-link">Profile</button>
           <button id="nav-admin-btn" type="button" class="nav-link hidden">Admin</button>
@@ -234,6 +235,7 @@
         </p>
       </div>
       <div class="automatch-actions">
+        <button id="dashboard-commute-btn" type="button" class="btn-outline">🚌 Commute Buddy</button>
         <button id="auto-match-btn" type="button" class="btn-primary">Find my group</button>
       </div>
     </section>
@@ -429,6 +431,145 @@
       <h3 class="section-title">Past Lobbies</h3>
       <div id="past-lobbies-list" class="lobbies-grid"></div>
     </section>
+  </main>
+
+  <!-- VIEW 7: CAMPUS COMMUTE / TRAVEL BUDDY -->
+  <main id="commute-view" class="page-container hidden">
+    <section class="card commute-hero-card mb-16">
+      <div class="commute-hero-top">
+        <div>
+          <div class="badge-row">
+            <span class="pill pill-commute">🚌 Campus Commute</span>
+          </div>
+          <h2>Campus Commute &amp; Travel Buddy</h2>
+          <p class="muted">
+            Match with students leaving PICT around the same time toward the same route to share an auto, bus, or metro safely.
+          </p>
+        </div>
+      </div>
+
+      <div class="commute-match-bar">
+        <div class="form-group">
+          <label for="commute-match-dest">Route / Destination</label>
+          <select id="commute-match-dest"></select>
+        </div>
+        <div class="form-group">
+          <label for="commute-match-mode">Mode</label>
+          <select id="commute-match-mode">
+            <option value="any">Any mode</option>
+            <option value="Auto">Auto</option>
+            <option value="Bus">Bus</option>
+            <option value="Metro">Metro</option>
+            <option value="Cab">Cab</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="commute-match-time">Leaving around</label>
+          <input id="commute-match-time" type="datetime-local" />
+        </div>
+        <div class="commute-match-btn-wrap">
+          <button id="commute-auto-match-btn" type="button" class="btn-primary">Find Ride Buddy</button>
+        </div>
+      </div>
+
+      <div id="commute-match-dest-other-wrap" class="form-group hidden" style="margin-top: 12px; margin-bottom: 0;">
+        <label for="commute-match-dest-other">Custom destination <span class="req">*</span></label>
+        <input id="commute-match-dest-other" type="text" maxlength="32" placeholder="e.g. Baner or Camp" />
+      </div>
+      <p id="commute-match-error" class="error-text hidden" role="alert"></p>
+    </section>
+
+    <p id="commute-status" class="status-banner hidden" role="status"></p>
+
+    <div class="dashboard-grid">
+      <!-- Left: Post a Commute Ride -->
+      <section class="card">
+        <h3>Post a Commute Ride</h3>
+        <p class="muted small mb-16">Coordinate pickup safely in private ride chat — no phone numbers exposed.</p>
+
+        <form id="create-commute-form" novalidate>
+          <div class="form-group">
+            <label for="commute-dest">Destination <span class="req">*</span></label>
+            <select id="commute-dest" required></select>
+          </div>
+
+          <div id="commute-dest-other-wrap" class="form-group hidden">
+            <label for="commute-dest-other">Custom destination <span class="req">*</span></label>
+            <input id="commute-dest-other" type="text" maxlength="32" placeholder="e.g. Baner or Camp" />
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="commute-mode">Travel mode <span class="req">*</span></label>
+              <select id="commute-mode" required>
+                <option value="Auto">Auto</option>
+                <option value="Bus">Bus</option>
+                <option value="Metro">Metro</option>
+                <option value="Cab">Cab</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="commute-max-members">Seats (max) <span class="req">*</span></label>
+              <input id="commute-max-members" type="number" min="2" max="10" value="3" required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="commute-datetime">Departure Date &amp; Time <span class="req">*</span></label>
+            <input id="commute-datetime" type="datetime-local" required />
+          </div>
+
+          <div class="form-group">
+            <label for="commute-pickup">Pickup spot <span class="req">*</span></label>
+            <select id="commute-pickup" required>
+              <option value="PICT Main Gate">PICT Main Gate</option>
+              <option value="PICT Back Gate">PICT Back Gate</option>
+              <option value="Katraj Dairy Stop">Katraj Dairy Stop</option>
+              <option value="Dhankawadi Bus Stop">Dhankawadi Bus Stop</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div id="commute-pickup-other-wrap" class="form-group hidden">
+            <label for="commute-pickup-other">Custom pickup spot <span class="req">*</span></label>
+            <input id="commute-pickup-other" type="text" maxlength="80" placeholder="e.g. Bharati Vidyapeeth Gate" />
+          </div>
+
+          <div class="form-group">
+            <label for="commute-note">Short note (optional)</label>
+            <input id="commute-note" type="text" maxlength="40" placeholder="e.g. Splitting auto fare" />
+          </div>
+
+          <p id="create-commute-error" class="error-text hidden" role="alert"></p>
+
+          <button id="create-commute-btn" type="submit" class="btn-primary full-width">Post Commute Ride</button>
+        </form>
+      </section>
+
+      <!-- Right: Active Commute Rides -->
+      <section class="card">
+        <div class="section-header">
+          <div>
+            <h3>Active Commute Rides</h3>
+            <p class="muted small">Soonest departures appear first. Rides auto-lock 24h after departure.</p>
+          </div>
+          <div class="commute-filter-row">
+            <select id="commute-filter-dest" aria-label="Filter by destination"></select>
+            <select id="commute-filter-mode" aria-label="Filter by mode">
+              <option value="all">All modes</option>
+              <option value="Auto">Auto</option>
+              <option value="Bus">Bus</option>
+              <option value="Metro">Metro</option>
+              <option value="Cab">Cab</option>
+            </select>
+          </div>
+        </div>
+
+        <p id="commute-join-error" class="error-text hidden" role="alert"></p>
+        <div id="commute-rides-list" class="lobbies-list"></div>
+      </section>
+    </div>
   </main>
 
   <!-- VIEW 6: ADMIN & MODERATION PANEL (Admin only) -->

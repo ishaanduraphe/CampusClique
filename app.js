@@ -143,6 +143,12 @@ const ICEBREAKERS = {
     "Would you rather do a quick 10-minute doodle challenge or a big weekend piece?",
     "Who is an artist or style you really admire?"
   ],
+  commute: [
+    "Which exact stop are you getting down at?",
+    "Are we splitting an auto from the gate or taking a bus / metro?",
+    "Do you commute along this route often around this time?",
+    "Meet 5 minutes before departure at the pickup spot?"
+  ],
   default: [
     "What got you into this hobby in the first place?",
     "If we had a free afternoon on campus right now, what should we do?",
@@ -155,9 +161,23 @@ const ICEBREAKERS = {
 const CONFLICT_WINDOW_MS = 60 * 60 * 1000;
 // Lobby chat locks and archives 24 hours after the scheduled meetup time
 const EXPIRY_GRACE_MS = 24 * 60 * 60 * 1000;
-// Anti-spam limits for regular students (active upcoming non-expired lobbies)
+// Active lobby limits for regular students (active upcoming non-expired lobbies)
 const MAX_ACTIVE_UPCOMING_LOBBIES = 3;
 const MAX_CREATED_UPCOMING_LOBBIES = 2;
+const MAX_ACTIVE_COMMUTE_RIDES = 2;
+const COMMUTE_PREFIX = "commute:";
+const COMMUTE_ROUTES = [
+  "Katraj",
+  "Swargate",
+  "Kothrud",
+  "Pimpri / Chinchwad",
+  "Pune Station",
+  "Shivajinagar",
+  "Viman Nagar",
+  "Hinjewadi",
+  "Wakad",
+  "Hadapsar"
+];
 
 // ===== App State =====
 let currentUser = null;
@@ -186,12 +206,14 @@ const profileView = document.getElementById("profile-view");
 const dashboardView = document.getElementById("dashboard-view");
 const lobbyView = document.getElementById("lobby-view");
 const myLobbiesView = document.getElementById("my-lobbies-view");
+const commuteView = document.getElementById("commute-view");
 const adminView = document.getElementById("admin-view");
 
 const logoBtn = document.getElementById("logo-btn");
 const navUser = document.getElementById("nav-user");
 const navLinks = document.getElementById("nav-links");
 const navDashboardBtn = document.getElementById("nav-dashboard-btn");
+const navCommuteBtn = document.getElementById("nav-commute-btn");
 const navMyLobbiesBtn = document.getElementById("nav-mylobbies-btn");
 const navProfileBtn = document.getElementById("nav-profile-btn");
 const navAdminBtn = document.getElementById("nav-admin-btn");
@@ -221,6 +243,7 @@ const profileSuccessEl = document.getElementById("profile-success");
 const saveProfileBtn = document.getElementById("save-profile-btn");
 
 // Dashboard Elements
+const dashboardCommuteBtn = document.getElementById("dashboard-commute-btn");
 const autoMatchBtn = document.getElementById("auto-match-btn");
 const dashboardStatusEl = document.getElementById("dashboard-status");
 const createLobbyForm = document.getElementById("create-lobby-form");
@@ -268,6 +291,33 @@ const chatErrorEl = document.getElementById("chat-error");
 const myLobbiesErrorEl = document.getElementById("my-lobbies-error");
 const upcomingLobbiesListEl = document.getElementById("upcoming-lobbies-list");
 const pastLobbiesListEl = document.getElementById("past-lobbies-list");
+
+// Commute Elements
+const commuteMatchDestSelect = document.getElementById("commute-match-dest");
+const commuteMatchDestOtherWrap = document.getElementById("commute-match-dest-other-wrap");
+const commuteMatchDestOtherInput = document.getElementById("commute-match-dest-other");
+const commuteMatchModeSelect = document.getElementById("commute-match-mode");
+const commuteMatchTimeInput = document.getElementById("commute-match-time");
+const commuteAutoMatchBtn = document.getElementById("commute-auto-match-btn");
+const commuteMatchErrorEl = document.getElementById("commute-match-error");
+const commuteStatusEl = document.getElementById("commute-status");
+const createCommuteForm = document.getElementById("create-commute-form");
+const commuteDestSelect = document.getElementById("commute-dest");
+const commuteDestOtherWrap = document.getElementById("commute-dest-other-wrap");
+const commuteDestOtherInput = document.getElementById("commute-dest-other");
+const commuteModeSelect = document.getElementById("commute-mode");
+const commuteMaxMembersInput = document.getElementById("commute-max-members");
+const commuteDateTimeInput = document.getElementById("commute-datetime");
+const commutePickupSelect = document.getElementById("commute-pickup");
+const commutePickupOtherWrap = document.getElementById("commute-pickup-other-wrap");
+const commutePickupOtherInput = document.getElementById("commute-pickup-other");
+const commuteNoteInput = document.getElementById("commute-note");
+const createCommuteErrorEl = document.getElementById("create-commute-error");
+const createCommuteBtn = document.getElementById("create-commute-btn");
+const commuteFilterDestSelect = document.getElementById("commute-filter-dest");
+const commuteFilterModeSelect = document.getElementById("commute-filter-mode");
+const commuteJoinErrorEl = document.getElementById("commute-join-error");
+const commuteRidesListEl = document.getElementById("commute-rides-list");
 
 // Admin Panel Elements
 const adminRefreshBtn = document.getElementById("admin-refresh-btn");
@@ -368,6 +418,7 @@ function showView(viewToShow) {
   dashboardView.classList.add("hidden");
   lobbyView.classList.add("hidden");
   myLobbiesView.classList.add("hidden");
+  commuteView.classList.add("hidden");
   adminView.classList.add("hidden");
 
   viewToShow.classList.remove("hidden");
@@ -375,6 +426,7 @@ function showView(viewToShow) {
 
 function setActiveNav(activeBtn) {
   navDashboardBtn.classList.remove("active");
+  navCommuteBtn.classList.remove("active");
   navMyLobbiesBtn.classList.remove("active");
   navProfileBtn.classList.remove("active");
   navAdminBtn.classList.remove("active");
@@ -465,6 +517,41 @@ function isLobbyExpired(lobby) {
   const startMs = new Date(lobby.dateTime).getTime();
   if (Number.isNaN(startMs)) return false;
   return Date.now() > startMs + EXPIRY_GRACE_MS;
+}
+
+function isCommuteLobby(lobby) {
+  return Boolean(lobby?.interest && String(lobby.interest).startsWith(COMMUTE_PREFIX));
+}
+
+function getCommuteMeta(lobby) {
+  const destination = isCommuteLobby(lobby)
+    ? String(lobby.interest).slice(COMMUTE_PREFIX.length)
+    : "";
+  const titleLower = String(lobby?.title || "").toLowerCase();
+  let mode = "Ride";
+  let icon = "🚗";
+  if (titleLower.startsWith("auto")) {
+    mode = "Auto";
+    icon = "🛺";
+  } else if (titleLower.startsWith("bus")) {
+    mode = "Bus";
+    icon = "🚌";
+  } else if (titleLower.startsWith("metro")) {
+    mode = "Metro";
+    icon = "🚇";
+  } else if (titleLower.startsWith("cab")) {
+    mode = "Cab";
+    icon = "🚕";
+  }
+  return { destination, mode, icon };
+}
+
+function formatInterestBadge(interest) {
+  if (!interest) return "";
+  if (String(interest).startsWith(COMMUTE_PREFIX)) {
+    return "Commute: " + String(interest).slice(COMMUTE_PREFIX.length);
+  }
+  return capitalize(interest);
 }
 
 function hasTimeConflict(targetIso, userUpcomingLobbies, ignoreLobbyId = null) {
@@ -698,17 +785,21 @@ if (window.location.protocol === "file:") {
     try {
       // Check suspension status before reading user/lobby collections
       if (!adminUser) {
-        const banSnap = await getDoc(doc(db, "bannedUsers", user.uid));
-        if (banSnap.exists()) {
-          isCurrentUserSuspended = true;
-          currentUserProfile = null;
-          navLinks.classList.add("hidden");
-          const banData = banSnap.data();
-          suspendedReasonEl.textContent = banData?.reason
-            ? `Reason: ${banData.reason}`
-            : "Your access to CampusClique has been restricted by an administrator.";
-          showView(suspendedView);
-          return;
+        try {
+          const banSnap = await getDoc(doc(db, "bannedUsers", user.uid));
+          if (banSnap.exists()) {
+            isCurrentUserSuspended = true;
+            currentUserProfile = null;
+            navLinks.classList.add("hidden");
+            const banData = banSnap.data();
+            suspendedReasonEl.textContent = banData?.reason
+              ? `Reason: ${banData.reason}`
+              : "Your access to CampusClique has been restricted by an administrator.";
+            showView(suspendedView);
+            return;
+          }
+        } catch (banCheckError) {
+          console.warn("Suspension check skipped:", banCheckError.message);
         }
       }
 
@@ -741,6 +832,14 @@ if (window.location.protocol === "file:") {
 
   navDashboardBtn.addEventListener("click", () => {
     openDashboard();
+  });
+
+  navCommuteBtn.addEventListener("click", () => {
+    openCommutePage();
+  });
+
+  dashboardCommuteBtn.addEventListener("click", () => {
+    openCommutePage();
   });
 
   navMyLobbiesBtn.addEventListener("click", () => {
@@ -880,10 +979,12 @@ if (window.location.protocol === "file:") {
       lobbyInterestSelect.value = currentUserProfile.interests[0];
     }
 
-    // Filter dropdown (includes any interest currently present in open lobbies too)
+    // Filter dropdown (includes any interest currently present in open hobby lobbies too)
     const filterSet = new Set(combined);
     for (const lobby of allLobbiesCache) {
-      if (lobby.interest) filterSet.add(lobby.interest);
+      if (lobby.interest && !isCommuteLobby(lobby)) {
+        filterSet.add(lobby.interest);
+      }
     }
     const previousFilter = filterInterestSelect.value || "all";
     filterInterestSelect.innerHTML = "";
@@ -923,6 +1024,7 @@ if (window.location.protocol === "file:") {
     const nowMs = Date.now();
     return lobbies.filter(
       (l) =>
+        !isCommuteLobby(l) &&
         Array.isArray(l.memberIds) &&
         l.memberIds.includes(currentUser.uid) &&
         !isLobbyExpired(l) &&
@@ -934,7 +1036,20 @@ if (window.location.protocol === "file:") {
     const nowMs = Date.now();
     return lobbies.filter(
       (l) =>
+        !isCommuteLobby(l) &&
         l.createdBy === currentUser.uid &&
+        !isLobbyExpired(l) &&
+        new Date(l.dateTime).getTime() >= nowMs
+    );
+  }
+
+  function getUserUpcomingCommutes(lobbies) {
+    const nowMs = Date.now();
+    return lobbies.filter(
+      (l) =>
+        isCommuteLobby(l) &&
+        Array.isArray(l.memberIds) &&
+        l.memberIds.includes(currentUser.uid) &&
         !isLobbyExpired(l) &&
         new Date(l.dateTime).getTime() >= nowMs
     );
@@ -974,7 +1089,7 @@ if (window.location.protocol === "file:") {
     const selectedFilter = filterInterestSelect.value || "all";
 
     let openLobbies = allLobbiesCache.filter((lobby) => {
-      if (isLobbyExpired(lobby)) return false;
+      if (isCommuteLobby(lobby) || isLobbyExpired(lobby)) return false;
       const isUpcoming = new Date(lobby.dateTime).getTime() >= nowMs;
       const isOpen =
         lobby.status === "open" &&
@@ -1030,8 +1145,8 @@ if (window.location.protocol === "file:") {
       }
 
       const interestPill = document.createElement("span");
-      interestPill.className = "pill pill-accent";
-      interestPill.textContent = capitalize(lobby.interest);
+      interestPill.className = isCommuteLobby(lobby) ? "pill pill-commute" : "pill pill-accent";
+      interestPill.textContent = formatInterestBadge(lobby.interest);
       badges.appendChild(interestPill);
 
       const activityPill = document.createElement("span");
@@ -1232,7 +1347,6 @@ if (window.location.protocol === "file:") {
   async function joinLobbyTransaction(lobbyId) {
     // Refresh latest lobbies so time conflict check is accurate
     await fetchAllLobbies();
-    const userUpcoming = getUserUpcomingLobbies(allLobbiesCache);
     const target = allLobbiesCache.find((l) => l.id === lobbyId);
 
     if (!target) {
@@ -1245,10 +1359,22 @@ if (window.location.protocol === "file:") {
       throw new Error("This lobby's scheduled time has already passed.");
     }
 
-    if (!isAdmin(currentUser) && userUpcoming.length >= MAX_ACTIVE_UPCOMING_LOBBIES) {
-      throw new Error(
-        `You can only be in up to ${MAX_ACTIVE_UPCOMING_LOBBIES} active upcoming lobbies at a time. Leave another lobby first.`
-      );
+    const commuteTarget = isCommuteLobby(target);
+    const userUpcoming = commuteTarget
+      ? getUserUpcomingCommutes(allLobbiesCache)
+      : getUserUpcomingLobbies(allLobbiesCache);
+
+    if (!isAdmin(currentUser)) {
+      if (commuteTarget && userUpcoming.length >= MAX_ACTIVE_COMMUTE_RIDES) {
+        throw new Error(
+          `You can only join up to ${MAX_ACTIVE_COMMUTE_RIDES} active upcoming commute rides at a time.`
+        );
+      }
+      if (!commuteTarget && userUpcoming.length >= MAX_ACTIVE_UPCOMING_LOBBIES) {
+        throw new Error(
+          `You can only be in up to ${MAX_ACTIVE_UPCOMING_LOBBIES} active upcoming lobbies at a time. Leave another lobby first.`
+        );
+      }
     }
 
     const conflict = hasTimeConflict(target.dateTime, userUpcoming, lobbyId);
@@ -1356,9 +1482,9 @@ if (window.location.protocol === "file:") {
         return;
       }
 
-      // Find open upcoming (non-expired) lobbies matching user's interests with no time conflict
+      // Find open upcoming (non-expired) hobby lobbies matching user's interests with no time conflict
       const candidates = allLobbiesCache.filter((lobby) => {
-        if (isLobbyExpired(lobby)) return false;
+        if (isCommuteLobby(lobby) || isLobbyExpired(lobby)) return false;
         const isOpen =
           lobby.status === "open" &&
           Array.isArray(lobby.memberIds) &&
@@ -1429,7 +1555,8 @@ if (window.location.protocol === "file:") {
 
   // ===== 9. Lobby Page, Members, Icebreaker & Real-Time Chat =====
   function pickIcebreaker(interest, excludeQuestion = "") {
-    const pool = ICEBREAKERS[interest] || ICEBREAKERS.default;
+    const key = String(interest || "").startsWith(COMMUTE_PREFIX) ? "commute" : interest;
+    const pool = ICEBREAKERS[key] || ICEBREAKERS.default;
     const filtered = pool.filter((q) => q !== excludeQuestion);
     const list = filtered.length > 0 ? filtered : pool;
     return list[Math.floor(Math.random() * list.length)];
@@ -1657,9 +1784,11 @@ if (window.location.protocol === "file:") {
     setActiveNav(
       returnTo === "mylobbies"
         ? navMyLobbiesBtn
-        : returnTo === "admin"
-          ? navAdminBtn
-          : navDashboardBtn
+        : returnTo === "commute"
+          ? navCommuteBtn
+          : returnTo === "admin"
+            ? navAdminBtn
+            : navDashboardBtn
     );
 
     clearMessage(lobbyPageErrorEl);
@@ -1702,8 +1831,10 @@ if (window.location.protocol === "file:") {
         const isMember = members.includes(currentUser.uid);
 
         detailTitleEl.textContent = lobby.title;
-        detailInterestEl.textContent = capitalize(lobby.interest);
-        detailActivityEl.textContent = capitalize(lobby.activityType);
+        detailInterestEl.textContent = formatInterestBadge(lobby.interest);
+        detailActivityEl.textContent = isCommuteLobby(lobby)
+          ? getCommuteMeta(lobby).mode
+          : capitalize(lobby.activityType);
         detailStatusEl.textContent = capitalize(lobby.status);
         detailStatusEl.className =
           "pill " + (lobby.status === "full" ? "pill-full" : "pill-open");
@@ -1752,6 +1883,8 @@ if (window.location.protocol === "file:") {
   lobbyBackBtn.addEventListener("click", () => {
     if (lobbyReturnView === "mylobbies") {
       openMyLobbies();
+    } else if (lobbyReturnView === "commute") {
+      openCommutePage();
     } else if (lobbyReturnView === "admin") {
       openAdminPanel();
     } else {
@@ -1830,6 +1963,8 @@ if (window.location.protocol === "file:") {
 
       if (lobbyReturnView === "mylobbies") {
         await openMyLobbies();
+      } else if (lobbyReturnView === "commute") {
+        await openCommutePage("You left the commute ride.");
       } else if (lobbyReturnView === "admin") {
         await openAdminPanel(activeAdminTab, "You left the lobby.");
       } else {
@@ -1917,8 +2052,8 @@ if (window.location.protocol === "file:") {
       badges.className = "badge-row";
 
       const interestPill = document.createElement("span");
-      interestPill.className = "pill pill-accent";
-      interestPill.textContent = capitalize(lobby.interest);
+      interestPill.className = isCommuteLobby(lobby) ? "pill pill-commute" : "pill pill-accent";
+      interestPill.textContent = formatInterestBadge(lobby.interest);
       badges.appendChild(interestPill);
 
       const statusPill = document.createElement("span");
@@ -2067,6 +2202,8 @@ if (window.location.protocol === "file:") {
       if (sourceView === "lobby") {
         if (lobbyReturnView === "mylobbies") {
           await openMyLobbies();
+        } else if (lobbyReturnView === "commute") {
+          await openCommutePage("Commute ride deleted.");
         } else if (lobbyReturnView === "admin") {
           await openAdminPanel(activeAdminTab, "Lobby deleted.");
         } else {
@@ -2074,6 +2211,8 @@ if (window.location.protocol === "file:") {
         }
       } else if (sourceView === "mylobbies") {
         await openMyLobbies();
+      } else if (sourceView === "commute") {
+        await openCommutePage("Commute ride deleted.");
       } else if (sourceView === "admin") {
         await openAdminPanel("lobbies", "Lobby deleted.");
       } else {
@@ -2225,6 +2364,8 @@ if (window.location.protocol === "file:") {
         showMessage(lobbyPageStatusEl, "Lobby updated.");
       } else if (savedSource === "mylobbies") {
         await openMyLobbies();
+      } else if (savedSource === "commute") {
+        await openCommutePage("Commute ride updated.");
       } else if (savedSource === "admin") {
         await openAdminPanel("lobbies", "Lobby updated.");
       } else {
@@ -2340,28 +2481,49 @@ if (window.location.protocol === "file:") {
     adminReportsListEl.innerHTML = '<p class="muted small">Loading reports...</p>';
     adminLobbiesListEl.innerHTML = '<p class="muted small">Loading lobbies...</p>';
 
-    try {
-      const [usersSnap, bannedSnap, reportsSnap] = await Promise.all([
-        getDocs(collection(db, "users")),
-        getDocs(collection(db, "bannedUsers")),
-        getDocs(collection(db, "reports")),
-        fetchAllLobbies()
-      ]);
+    const [usersRes, bannedRes, reportsRes, lobbiesRes] = await Promise.allSettled([
+      getDocs(collection(db, "users")),
+      getDocs(collection(db, "bannedUsers")),
+      getDocs(collection(db, "reports")),
+      fetchAllLobbies()
+    ]);
 
-      allUsersCache = usersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      allBannedUsersCache = bannedSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      allReportsCache = reportsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const errors = [];
 
-      updateAdminStats();
-      renderAdminUsers();
-      renderAdminReports();
-      renderAdminLobbies();
-    } catch (error) {
-      console.error("Failed to load Admin Panel:", error);
-      adminUsersListEl.innerHTML = "";
-      adminReportsListEl.innerHTML = "";
-      adminLobbiesListEl.innerHTML = "";
-      showMessage(adminErrorEl, "Could not load admin data: " + error.message);
+    if (usersRes.status === "fulfilled") {
+      allUsersCache = usersRes.value.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      allUsersCache = [];
+      errors.push(`users: ${usersRes.reason.message}`);
+    }
+
+    if (bannedRes.status === "fulfilled") {
+      allBannedUsersCache = bannedRes.value.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      allBannedUsersCache = [];
+      errors.push(`bannedUsers (deploy firestore.rules to enable Ban/Unban): ${bannedRes.reason.message}`);
+    }
+
+    if (reportsRes.status === "fulfilled") {
+      allReportsCache = reportsRes.value.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      allReportsCache = [];
+      errors.push(`reports: ${reportsRes.reason.message}`);
+    }
+
+    if (lobbiesRes.status === "rejected") {
+      allLobbiesCache = [];
+      errors.push(`lobbies: ${lobbiesRes.reason.message}`);
+    }
+
+    updateAdminStats();
+    renderAdminUsers();
+    renderAdminReports();
+    renderAdminLobbies();
+
+    if (errors.length > 0) {
+      console.error("Admin Panel partial load errors:", errors);
+      showMessage(adminErrorEl, "Some admin data could not load — " + errors.join(" | "));
     }
   }
 
@@ -2764,8 +2926,8 @@ if (window.location.protocol === "file:") {
       badges.className = "badge-row";
 
       const interestPill = document.createElement("span");
-      interestPill.className = "pill pill-accent";
-      interestPill.textContent = capitalize(lobby.interest);
+      interestPill.className = isCommuteLobby(lobby) ? "pill pill-commute" : "pill pill-accent";
+      interestPill.textContent = formatInterestBadge(lobby.interest);
       badges.appendChild(interestPill);
 
       const activityPill = document.createElement("span");
@@ -2844,4 +3006,513 @@ if (window.location.protocol === "file:") {
   adminUserDivisionInput.addEventListener("input", renderAdminUsers);
   adminLobbySearchInput.addEventListener("input", renderAdminLobbies);
   adminLobbyFilterSelect.addEventListener("change", renderAdminLobbies);
+
+  // ===== 16. Campus Commute / Travel Buddy Matching =====
+  function populateCommuteDropdowns() {
+    const routesSet = new Set(COMMUTE_ROUTES);
+    for (const lobby of allLobbiesCache) {
+      if (isCommuteLobby(lobby)) {
+        const { destination } = getCommuteMeta(lobby);
+        if (destination) routesSet.add(destination);
+      }
+    }
+
+    // Quick match destination dropdown
+    const prevMatchDest = commuteMatchDestSelect.value || COMMUTE_ROUTES[0];
+    commuteMatchDestSelect.innerHTML = "";
+    const anyOpt = document.createElement("option");
+    anyOpt.value = "any";
+    anyOpt.textContent = "Any route";
+    commuteMatchDestSelect.appendChild(anyOpt);
+    for (const route of routesSet) {
+      const opt = document.createElement("option");
+      opt.value = route;
+      opt.textContent = route;
+      commuteMatchDestSelect.appendChild(opt);
+    }
+    const matchOtherOpt = document.createElement("option");
+    matchOtherOpt.value = "Other";
+    matchOtherOpt.textContent = "Other";
+    commuteMatchDestSelect.appendChild(matchOtherOpt);
+
+    commuteMatchDestSelect.value =
+      prevMatchDest === "any" || prevMatchDest === "Other" || routesSet.has(prevMatchDest)
+        ? prevMatchDest
+        : COMMUTE_ROUTES[0];
+    commuteMatchDestOtherWrap.classList.toggle("hidden", commuteMatchDestSelect.value !== "Other");
+
+    // Create commute destination dropdown
+    const prevCreateDest = commuteDestSelect.value || COMMUTE_ROUTES[0];
+    commuteDestSelect.innerHTML = "";
+    for (const route of COMMUTE_ROUTES) {
+      const opt = document.createElement("option");
+      opt.value = route;
+      opt.textContent = route;
+      commuteDestSelect.appendChild(opt);
+    }
+    const otherOpt = document.createElement("option");
+    otherOpt.value = "Other";
+    otherOpt.textContent = "Other";
+    commuteDestSelect.appendChild(otherOpt);
+    commuteDestSelect.value =
+      prevCreateDest === "Other" || COMMUTE_ROUTES.includes(prevCreateDest)
+        ? prevCreateDest
+        : COMMUTE_ROUTES[0];
+
+    // Active rides filter dropdown
+    const prevFilterDest = commuteFilterDestSelect.value || "all";
+    commuteFilterDestSelect.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = "All routes";
+    commuteFilterDestSelect.appendChild(allOpt);
+    for (const route of routesSet) {
+      const opt = document.createElement("option");
+      opt.value = route;
+      opt.textContent = route;
+      commuteFilterDestSelect.appendChild(opt);
+    }
+    commuteFilterDestSelect.value = routesSet.has(prevFilterDest) ? prevFilterDest : "all";
+  }
+
+  function setDefaultCommuteTimes() {
+    const now = new Date();
+    const minStr = toLocalInputString(now);
+    commuteDateTimeInput.min = minStr;
+    commuteMatchTimeInput.min = minStr;
+
+    const suggested = new Date(now.getTime() + 30 * 60 * 1000);
+    suggested.setSeconds(0, 0);
+    const defaultStr = toLocalInputString(suggested);
+
+    if (!commuteDateTimeInput.value) {
+      commuteDateTimeInput.value = defaultStr;
+    }
+    if (!commuteMatchTimeInput.value) {
+      commuteMatchTimeInput.value = defaultStr;
+    }
+  }
+
+  async function openCommutePage(statusMessage = "") {
+    cleanupLobbyListeners();
+    setActiveNav(navCommuteBtn);
+    clearMessage(commuteMatchErrorEl);
+    clearMessage(createCommuteErrorEl);
+    clearMessage(commuteJoinErrorEl);
+
+    if (statusMessage) {
+      showMessage(commuteStatusEl, statusMessage);
+    } else {
+      clearMessage(commuteStatusEl);
+    }
+
+    showView(commuteView);
+    setDefaultCommuteTimes();
+    commuteRidesListEl.innerHTML = '<p class="muted small">Loading commute rides...</p>';
+
+    try {
+      await fetchAllLobbies();
+      populateCommuteDropdowns();
+      renderCommuteRides();
+    } catch (error) {
+      console.error("Failed to load commute rides:", error);
+      commuteRidesListEl.innerHTML = "";
+      showMessage(commuteJoinErrorEl, "Could not load commute rides: " + error.message);
+    }
+  }
+
+  function renderCommuteRides() {
+    clearMessage(commuteJoinErrorEl);
+    const nowMs = Date.now();
+    const destFilter = commuteFilterDestSelect.value || "all";
+    const modeFilter = commuteFilterModeSelect.value || "all";
+
+    const rides = allLobbiesCache
+      .filter((lobby) => {
+        if (!isCommuteLobby(lobby) || isLobbyExpired(lobby)) return false;
+        const isUpcoming = new Date(lobby.dateTime).getTime() >= nowMs;
+        const isJoined = Array.isArray(lobby.memberIds) && lobby.memberIds.includes(currentUser.uid);
+        const isOpen = lobby.status === "open" && Array.isArray(lobby.memberIds) && !isLobbyFull(lobby);
+        const visible = isAdmin(currentUser) || isJoined ? isUpcoming : isUpcoming && isOpen;
+        if (!visible) return false;
+
+        const { destination, mode } = getCommuteMeta(lobby);
+        const matchesDest = destFilter === "all" || destination === destFilter;
+        const matchesMode = modeFilter === "all" || mode === modeFilter;
+        return matchesDest && matchesMode;
+      })
+      .sort((a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime());
+
+    commuteRidesListEl.innerHTML = "";
+
+    if (rides.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent =
+        'No active commute rides for this route yet. Post one on the left or click "Find Ride Buddy" above!';
+      commuteRidesListEl.appendChild(empty);
+      return;
+    }
+
+    for (const ride of rides) {
+      const { destination, mode, icon } = getCommuteMeta(ride);
+      const isJoined = ride.memberIds.includes(currentUser.uid);
+      const isFull = isLobbyFull(ride);
+
+      const card = document.createElement("article");
+      card.className = "lobby-card" + (isJoined ? " matched" : "");
+
+      const top = document.createElement("div");
+      top.className = "lobby-card-top";
+
+      const titleWrap = document.createElement("div");
+      const badges = document.createElement("div");
+      badges.className = "badge-row";
+
+      const modePill = document.createElement("span");
+      modePill.className = "pill pill-commute";
+      modePill.textContent = `${icon} ${mode}`;
+      badges.appendChild(modePill);
+
+      const destPill = document.createElement("span");
+      destPill.className = "pill pill-accent";
+      destPill.textContent = `To ${destination}`;
+      badges.appendChild(destPill);
+
+      if (isFull) {
+        const fullPill = document.createElement("span");
+        fullPill.className = "pill pill-full";
+        fullPill.textContent = "Full";
+        badges.appendChild(fullPill);
+      }
+
+      const titleEl = document.createElement("h4");
+      titleEl.textContent = ride.title;
+
+      titleWrap.appendChild(badges);
+      titleWrap.appendChild(titleEl);
+
+      const seatsEl = document.createElement("span");
+      seatsEl.className = "pill";
+      seatsEl.textContent = `${formatMemberCount(ride)} seats`;
+
+      top.appendChild(titleWrap);
+      top.appendChild(seatsEl);
+
+      const meta = document.createElement("div");
+      meta.className = "lobby-meta";
+      const whenSpan = document.createElement("span");
+      whenSpan.textContent = `🕒 ${formatDateTime(ride.dateTime)}`;
+      const whereSpan = document.createElement("span");
+      whereSpan.textContent = `🚪 Pickup: ${ride.location}`;
+      meta.appendChild(whenSpan);
+      meta.appendChild(whereSpan);
+
+      const footer = document.createElement("div");
+      footer.className = "lobby-card-footer";
+
+      const statusNote = document.createElement("span");
+      statusNote.className = "muted small";
+      statusNote.textContent = isJoined
+        ? "You are on this ride"
+        : isFull
+          ? "Ride is full"
+          : "Open seat available";
+
+      const actionsWrap = document.createElement("div");
+      actionsWrap.className = "card-actions";
+
+      if (isAdmin(currentUser)) {
+        appendAdminCardButtons(actionsWrap, ride, "commute", commuteJoinErrorEl);
+      }
+
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      if (isJoined || (isFull && isAdmin(currentUser))) {
+        actionBtn.className = "btn-outline";
+        actionBtn.textContent = "Open Ride";
+        actionBtn.addEventListener("click", () => openLobbyPage(ride.id, "commute"));
+      } else {
+        actionBtn.className = "btn-primary";
+        actionBtn.textContent = "Join Ride";
+        actionBtn.addEventListener("click", () => handleJoinCommuteRide(ride.id, actionBtn));
+      }
+
+      actionsWrap.appendChild(actionBtn);
+      footer.appendChild(statusNote);
+      footer.appendChild(actionsWrap);
+
+      card.appendChild(top);
+      card.appendChild(meta);
+      card.appendChild(footer);
+      commuteRidesListEl.appendChild(card);
+    }
+  }
+
+  async function handleJoinCommuteRide(rideId, btnEl) {
+    clearMessage(commuteJoinErrorEl);
+    btnEl.disabled = true;
+    btnEl.textContent = "Joining...";
+
+    try {
+      await joinLobbyTransaction(rideId);
+      await openLobbyPage(rideId, "commute", "You joined the commute ride! Coordinate pickup in chat.");
+    } catch (error) {
+      console.error("Join commute failed:", error);
+      showMessage(commuteJoinErrorEl, error.message);
+      await fetchAllLobbies();
+      renderCommuteRides();
+    } finally {
+      btnEl.disabled = false;
+      btnEl.textContent = "Join Ride";
+    }
+  }
+
+  commuteMatchDestSelect.addEventListener("change", () => {
+    clearMessage(commuteMatchErrorEl);
+    if (commuteMatchDestSelect.value === "Other") {
+      commuteMatchDestOtherWrap.classList.remove("hidden");
+      commuteMatchDestOtherInput.focus();
+    } else {
+      commuteMatchDestOtherWrap.classList.add("hidden");
+      commuteMatchDestOtherInput.value = "";
+    }
+  });
+
+  commuteDestSelect.addEventListener("change", () => {
+    if (commuteDestSelect.value === "Other") {
+      commuteDestOtherWrap.classList.remove("hidden");
+      commuteDestOtherInput.focus();
+    } else {
+      commuteDestOtherWrap.classList.add("hidden");
+      commuteDestOtherInput.value = "";
+    }
+  });
+
+  commutePickupSelect.addEventListener("change", () => {
+    if (commutePickupSelect.value === "Other") {
+      commutePickupOtherWrap.classList.remove("hidden");
+    } else {
+      commutePickupOtherWrap.classList.add("hidden");
+      commutePickupOtherInput.value = "";
+    }
+  });
+
+  commuteFilterDestSelect.addEventListener("change", renderCommuteRides);
+  commuteFilterModeSelect.addEventListener("change", renderCommuteRides);
+
+  createCommuteForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearMessage(createCommuteErrorEl);
+
+    const destChoice = commuteDestSelect.value;
+    const customDest = commuteDestOtherInput.value.trim();
+    const destination = (destChoice === "Other" ? customDest : destChoice).slice(0, 32);
+    const mode = commuteModeSelect.value;
+    const rawDateTime = commuteDateTimeInput.value;
+    const pickupChoice = commutePickupSelect.value;
+    const customPickup = commutePickupOtherInput.value.trim();
+    const pickup = pickupChoice === "Other" ? customPickup : pickupChoice;
+    const note = commuteNoteInput.value.trim();
+    const maxMembers = Number.parseInt(commuteMaxMembersInput.value, 10);
+
+    if (destChoice === "Other" && !customDest) {
+      showMessage(createCommuteErrorEl, "Please enter a custom destination.");
+      return;
+    }
+    if (!destination || !mode || !rawDateTime) {
+      showMessage(createCommuteErrorEl, "Please choose a destination, travel mode, and departure time.");
+      return;
+    }
+    if (pickupChoice === "Other" && !customPickup) {
+      showMessage(createCommuteErrorEl, "Please enter a pickup spot.");
+      return;
+    }
+    if (!Number.isInteger(maxMembers) || maxMembers < 2 || maxMembers > 10) {
+      showMessage(createCommuteErrorEl, "Seats must be between 2 and 10.");
+      return;
+    }
+
+    const parsedDate = new Date(rawDateTime);
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
+      showMessage(createCommuteErrorEl, "Please choose a future departure date and time.");
+      return;
+    }
+
+    createCommuteBtn.disabled = true;
+    createCommuteBtn.textContent = "Posting...";
+
+    try {
+      await fetchAllLobbies();
+      const userCommutes = getUserUpcomingCommutes(allLobbiesCache);
+
+      if (!isAdmin(currentUser) && userCommutes.length >= MAX_ACTIVE_COMMUTE_RIDES) {
+        showMessage(
+          createCommuteErrorEl,
+          `You can only be in up to ${MAX_ACTIVE_COMMUTE_RIDES} active upcoming commute rides at a time.`
+        );
+        return;
+      }
+
+      const conflict = hasTimeConflict(parsedDate.toISOString(), userCommutes);
+      if (conflict) {
+        showMessage(
+          createCommuteErrorEl,
+          `Time conflict with your ride "${conflict.title}" (${formatDateTime(conflict.dateTime)}).`
+        );
+        return;
+      }
+
+      const baseTitle = `${mode} to ${destination}`;
+      const title = (note ? `${baseTitle} — ${note}` : baseTitle).slice(0, 80);
+
+      const newRide = {
+        title,
+        interest: `${COMMUTE_PREFIX}${destination}`,
+        activityType: "other",
+        dateTime: parsedDate.toISOString(),
+        location: pickup,
+        maxMembers,
+        memberIds: [currentUser.uid],
+        createdBy: currentUser.uid,
+        status: "open"
+      };
+
+      const docRef = await addDoc(collection(db, "lobbies"), newRide);
+      createCommuteForm.reset();
+      commuteDestOtherWrap.classList.add("hidden");
+      commutePickupOtherWrap.classList.add("hidden");
+      commuteMaxMembersInput.value = "3";
+
+      await openLobbyPage(
+        docRef.id,
+        "commute",
+        "Commute ride posted! Coordinate pickup with your travel buddies in chat."
+      );
+    } catch (error) {
+      console.error("Failed to create commute ride:", error);
+      showMessage(createCommuteErrorEl, "Could not post ride: " + error.message);
+    } finally {
+      createCommuteBtn.disabled = false;
+      createCommuteBtn.textContent = "Post Commute Ride";
+    }
+  });
+
+  commuteAutoMatchBtn.addEventListener("click", async () => {
+    clearMessage(commuteMatchErrorEl);
+    clearMessage(commuteJoinErrorEl);
+    clearMessage(commuteStatusEl);
+
+    const destChoice = commuteMatchDestSelect.value;
+    const customMatchDest = commuteMatchDestOtherInput.value.trim().slice(0, 32);
+    if (destChoice === "Other" && !customMatchDest) {
+      showMessage(commuteMatchErrorEl, "Please enter a custom destination.");
+      commuteMatchDestOtherInput.focus();
+      return;
+    }
+
+    const targetDest = destChoice === "Other" ? customMatchDest : destChoice;
+    const targetMode = commuteMatchModeSelect.value;
+    const rawTime = commuteMatchTimeInput.value;
+    const targetMs = rawTime ? new Date(rawTime).getTime() : Date.now() + 30 * 60 * 1000;
+
+    if (Number.isNaN(targetMs) || targetMs <= Date.now()) {
+      showMessage(commuteMatchErrorEl, "Please pick a future departure time to match a ride.");
+      return;
+    }
+
+    commuteAutoMatchBtn.disabled = true;
+    commuteAutoMatchBtn.textContent = "Matching...";
+
+    try {
+      await fetchAllLobbies();
+      const nowMs = Date.now();
+      const userCommutes = getUserUpcomingCommutes(allLobbiesCache);
+
+      if (!isAdmin(currentUser) && userCommutes.length >= MAX_ACTIVE_COMMUTE_RIDES) {
+        showMessage(
+          commuteMatchErrorEl,
+          `You can only be in up to ${MAX_ACTIVE_COMMUTE_RIDES} active upcoming commute rides at a time.`
+        );
+        return;
+      }
+
+      // Match open commute rides on the same route within +-60 minutes of target departure time
+      const candidates = allLobbiesCache.filter((lobby) => {
+        if (!isCommuteLobby(lobby) || isLobbyExpired(lobby)) return false;
+        const isOpen = lobby.status === "open" && Array.isArray(lobby.memberIds) && !isLobbyFull(lobby);
+        const notJoined = !lobby.memberIds.includes(currentUser.uid);
+        const depMs = new Date(lobby.dateTime).getTime();
+        if (depMs <= nowMs) return false;
+
+        const { destination, mode } = getCommuteMeta(lobby);
+        const matchesDest =
+          targetDest === "any" || destination.toLowerCase() === targetDest.toLowerCase();
+        const matchesMode = targetMode === "any" || mode === targetMode;
+        const withinWindow = Math.abs(depMs - targetMs) <= CONFLICT_WINDOW_MS;
+        const noConflict = !hasTimeConflict(lobby.dateTime, userCommutes);
+
+        return isOpen && notJoined && matchesDest && matchesMode && withinWindow && noConflict;
+      });
+
+      if (candidates.length > 0) {
+        // Prefer rides closest to the requested departure time, then fuller rides
+        candidates.sort((a, b) => {
+          const timeDiffA = Math.abs(new Date(a.dateTime).getTime() - targetMs);
+          const timeDiffB = Math.abs(new Date(b.dateTime).getTime() - targetMs);
+          if (timeDiffA !== timeDiffB) return timeDiffA - timeDiffB;
+          return b.memberIds.length - a.memberIds.length;
+        });
+
+        const bestRide = candidates[0];
+        await joinLobbyTransaction(bestRide.id);
+        await openLobbyPage(
+          bestRide.id,
+          "commute",
+          `Matched! You joined "${bestRide.title}" (${formatDateTime(bestRide.dateTime)}).`
+        );
+      } else if (targetDest === "any") {
+        showMessage(
+          commuteMatchErrorEl,
+          "No open rides around that time. Pick a specific destination to start a new ride!"
+        );
+      } else {
+        const chosenIso = new Date(targetMs).toISOString();
+        const conflict = hasTimeConflict(chosenIso, userCommutes);
+        if (conflict) {
+          showMessage(
+            commuteMatchErrorEl,
+            `Time conflict with your existing ride "${conflict.title}" (${formatDateTime(conflict.dateTime)}).`
+          );
+          return;
+        }
+
+        const mode = targetMode === "any" ? "Auto" : targetMode;
+        const autoRide = {
+          title: `${mode} to ${targetDest}`.slice(0, 80),
+          interest: `${COMMUTE_PREFIX}${targetDest.slice(0, 32)}`,
+          activityType: "other",
+          dateTime: chosenIso,
+          location: "PICT Main Gate",
+          maxMembers: 3,
+          memberIds: [currentUser.uid],
+          createdBy: currentUser.uid,
+          status: "open"
+        };
+
+        const docRef = await addDoc(collection(db, "lobbies"), autoRide);
+        await openLobbyPage(
+          docRef.id,
+          "commute",
+          `No matching ride yet — posted "${autoRide.title}" from PICT Main Gate so classmates can join!`
+        );
+      }
+    } catch (error) {
+      console.error("Commute auto-match error:", error);
+      showMessage(commuteMatchErrorEl, "Ride match failed: " + error.message);
+    } finally {
+      commuteAutoMatchBtn.disabled = false;
+      commuteAutoMatchBtn.textContent = "Find Ride Buddy";
+    }
+  });
 }
